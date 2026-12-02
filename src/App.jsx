@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   Upload, FileImage, FileVideo, Play, CheckCircle2, AlertCircle, Search, FileText, Download, Share2,
   Layers, SplitSquareHorizontal, Check, RefreshCw, X, Type, LayoutTemplate, Palette, MessageSquare,
-  Activity, BarChart3, List, Calendar, PlusCircle, User, Users, LogOut, Trash2, Plus
+  Activity, BarChart3, List, Calendar, PlusCircle, User, Users, LogOut, Trash2, Plus, ChevronDown
 } from 'lucide-react';
 import DOMPurify from 'dompurify';
 import { initializeApp } from 'firebase/app';
@@ -118,6 +118,7 @@ export default function QAVisualizerApp() {
   const [loginName, setLoginName] = useState('');
   const [loginEmail, setLoginEmail] = useState('');
   const [loginError, setLoginError] = useState('');
+  const [showUserMenu, setShowUserMenu] = useState(false);
 
   // --- Estados de Flujo / Múltiples Pantallas ---
   const [flowName, setFlowName] = useState('');
@@ -940,21 +941,44 @@ export default function QAVisualizerApp() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          {/* Perfil de Usuario Activo */}
-          <button
-            onClick={() => {
-              if (user) { cerrarSesion(); return; }
-              setLoginName(currentProfile?.name === 'Invitado' ? '' : (currentProfile?.name || ''));
-              setLoginEmail(currentProfile?.email === 'invitado@local' ? '' : (currentProfile?.email || ''));
-              setShowUserModal(true);
-            }}
-            className="flex items-center space-x-2 px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-sm font-semibold transition-colors"
-            title="Cambiar de usuario"
-          >
-            <User size={16} />
-            <span className="max-w-[140px] truncate">{currentProfile ? currentProfile.name : 'Iniciar Sesión'}</span>
-            <LogOut size={14} className="opacity-60" />
-          </button>
+          {/* Perfil de Usuario Activo: con sesión abre un menú; sin sesión abre el ingreso */}
+          <div className="relative">
+            <button
+              onClick={() => {
+                if (user) { setShowUserMenu((v) => !v); return; }
+                setLoginName(currentProfile?.name === 'Invitado' ? '' : (currentProfile?.name || ''));
+                setLoginEmail(currentProfile?.email === 'invitado@local' ? '' : (currentProfile?.email || ''));
+                setShowUserModal(true);
+              }}
+              aria-haspopup={user ? 'menu' : undefined}
+              aria-expanded={user ? showUserMenu : undefined}
+              className="flex items-center space-x-2 px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-sm font-semibold transition-colors"
+              title={user ? 'Tu cuenta' : 'Iniciar sesión'}
+            >
+              <User size={16} />
+              <span className="max-w-[140px] truncate">{currentProfile ? currentProfile.name : 'Iniciar Sesión'}</span>
+              {user && <ChevronDown size={14} className="opacity-60" />}
+            </button>
+            {user && showUserMenu && (
+              <>
+                <div className="fixed inset-0 z-30" onClick={() => setShowUserMenu(false)} />
+                <div role="menu" className="absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-xl shadow-lg z-40 p-2">
+                  <div className="px-3 py-2 border-b border-slate-100 mb-1">
+                    <div className="text-sm font-bold text-slate-900 truncate">{currentProfile?.name}</div>
+                    <div className="text-xs text-slate-500 truncate">{currentProfile?.email}</div>
+                  </div>
+                  <button
+                    role="menuitem"
+                    onClick={() => { setShowUserMenu(false); cerrarSesion(); }}
+                    className="w-full flex items-center space-x-2 px-3 py-2 rounded-lg text-sm font-semibold text-red-600 hover:bg-red-50 transition-colors"
+                  >
+                    <LogOut size={16} />
+                    <span>Cerrar sesión</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
 
           <button
             onClick={() => appView === 'dashboard' ? setAppView('main') : loadDashboard()}
