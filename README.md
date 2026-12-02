@@ -1,15 +1,15 @@
 # Visual QA Nexus
 
-Comparación pixel-perfect entre diseño (Figma) y desarrollo, con análisis semántico por IA (Gemini).
+Comparación pixel-perfect entre diseño (Figma) y desarrollo, con análisis semántico por IA (Claude).
 
-## Uso
+Publicado en https://formadigital.cl/validandoqa/ (servido desde `forma-pro/public/validandoqa`).
+
+- Pixel Diff y comparación lado a lado: en el navegador, sin cuenta.
+- Análisis de IA: inicia sesión con Google; la llamada pasa por la función `qaVisual` de Forma (la clave de Claude vive en el servidor).
+
 ```bash
 npm install
-cp .env.example .env   # completa VITE_GEMINI_API_KEY (y opcionalmente VITE_FIREBASE_CONFIG)
 npm run dev
+# build para formadigital.cl:
+VITE_BASE=/validandoqa/ npm run build
 ```
-
-Sin clave de Gemini el Pixel Diff funciona igual; solo falta el análisis de IA.
-Sin Firebase las sesiones quedan solo en memoria (no hay link compartido persistente).
-
-> Las variables `VITE_*` quedan visibles en el navegador. Restringe la clave de Gemini por dominio (HTTP referrer).

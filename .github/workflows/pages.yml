@@ -22,8 +22,7 @@ jobs:
       - run: npm ci
       - run: npm run build
         env:
-          VITE_GEMINI_API_KEY: ${{ secrets.VITE_GEMINI_API_KEY }}
-          VITE_FIREBASE_CONFIG: ${{ secrets.VITE_FIREBASE_CONFIG }}
+          VITE_BASE: /visual-qa-nexus/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

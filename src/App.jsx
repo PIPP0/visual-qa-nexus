@@ -6,25 +6,24 @@ import {
 } from 'lucide-react';
 import DOMPurify from 'dompurify';
 import { initializeApp } from 'firebase/app';
-import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from 'firebase/auth';
 import { getFirestore, doc, setDoc, getDoc, collection, serverTimestamp, getDocs } from 'firebase/firestore';
 
-// --- Firebase Initialization (opcional: sin configuracion la app funciona en modo local) ---
-let firebaseConfig = {};
-try {
-  if (typeof __firebase_config !== 'undefined') {
-    firebaseConfig = JSON.parse(__firebase_config);
-  } else if (import.meta.env.VITE_FIREBASE_CONFIG) {
-    firebaseConfig = JSON.parse(import.meta.env.VITE_FIREBASE_CONFIG);
-  }
-} catch (e) {
-  console.warn('Configuracion de Firebase invalida, se usa modo local.', e);
-}
-const app = Object.keys(firebaseConfig).length > 0 ? initializeApp(firebaseConfig) : null;
-const auth = app ? getAuth(app) : null;
-const db = app ? getFirestore(app) : null;
-const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
-const GEMINI_API_KEY = import.meta.env.VITE_GEMINI_API_KEY || '';
+// --- Firebase (proyecto de Forma): solo para iniciar sesión con Google. La clave de Claude vive en el servidor. ---
+const enFormaDigital = typeof location !== 'undefined' && ['formadigital.cl', 'www.formadigital.cl'].includes(location.hostname);
+const firebaseConfig = {
+  apiKey: 'AIzaSyCkNCe0hVw6ffVmpT5b2KeBEbxXQdYQQW8',
+  authDomain: enFormaDigital ? location.hostname : 'forma-pro-cl26.firebaseapp.com',
+  projectId: 'forma-pro-cl26',
+  storageBucket: 'forma-pro-cl26.firebasestorage.app',
+  messagingSenderId: '515605801786',
+  appId: '1:515605801786:web:e289ead5064d9eaab2be03'
+};
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = null; // sin base de datos: las sesiones viven en memoria
+const appId = 'qa-visual';
+const FUNCIONES = 'https://southamerica-west1-forma-pro-cl26.cloudfunctions.net';
 
 // --- Helper Functions ---
 const fileToBase64 = (file) => new Promise((resolve, reject) => {
@@ -241,24 +240,31 @@ export default function QAVisualizerApp() {
     }
   };
 
-  // Setup Firebase Auth
+  // Sesión de Google (compartida con Forma si ya entraste ahí)
   useEffect(() => {
-    if (!auth) return;
-    const initAuth = async () => {
-      try {
-        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-          await signInWithCustomToken(auth, __initial_auth_token);
-        } else {
-          await signInAnonymously(auth);
-        }
-      } catch (err) {
-        console.error('Auth error', err);
+    const unsubscribe = onAuthStateChanged(auth, (u) => {
+      setUser(u && !u.isAnonymous ? u : null);
+      if (u && !u.isAnonymous && u.email) {
+        setCurrentProfile({ name: u.displayName || u.email, email: u.email.toLowerCase() });
+        setShowUserModal(false);
       }
-    };
-    initAuth();
-    const unsubscribe = onAuthStateChanged(auth, setUser);
+    });
     return () => unsubscribe();
   }, []);
+
+  const loginConGoogle = async () => {
+    try {
+      await signInWithPopup(auth, new GoogleAuthProvider());
+    } catch (err) {
+      if (err?.code !== 'auth/popup-closed-by-user') setLoginError('No pudimos iniciar sesión con Google. Intenta de nuevo.');
+    }
+  };
+
+  const cerrarSesion = async () => {
+    await signOut(auth).catch(() => undefined);
+    setCurrentProfile(null);
+    setShowUserModal(true);
+  };
 
   // Load session from URL if present
   useEffect(() => {
@@ -390,7 +396,7 @@ export default function QAVisualizerApp() {
           // Ejecutar Pixel Diff y QA Semántico en paralelo para cada pantalla
           const [diffResult, aiResult] = await Promise.all([
             performPixelDiff(finalDesignSrc, finalDevSrc),
-            runGeminiQA(finalDesignSrc, finalDevSrc)
+            runClaudeQA(finalDesignSrc, finalDevSrc)
           ]);
 
           updatedScreens[idx] = {
@@ -686,86 +692,28 @@ export default function QAVisualizerApp() {
     return { matchPct, diffDataUrl, diffBox: computedDiffBox };
   };
 
-  const runGeminiQA = async (finalDesignSrc, finalDevSrc) => {
-    if (!GEMINI_API_KEY) {
-      return {
-        report: 'Falta la clave de Gemini (VITE_GEMINI_API_KEY). El Pixel Diff funciona igual; el análisis semántico de IA no está disponible.',
-        findings: [],
-        observationMsg: '',
-        annotations: []
-      };
-    }
-    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${GEMINI_API_KEY}`;
-
-    const base64DesignClean = finalDesignSrc.split(',')[1];
-    const base64DevClean = finalDevSrc.split(',')[1];
-
-    const prompt = `Actúa como un QA Engineer Experto y Frontend Tech Lead. Compara la Imagen 1 (Diseño original/Figma) con la Imagen 2 (Implementación en desarrollo). Encuentra discrepancias específicas y detalla EXACTAMENTE cómo solucionarlas.
-Analiza rigurosamente: Layout, Tipografía (incluyendo caracteres por línea, interlineado y pesos), Textos (errores de copy), Espaciado (márgenes/paddings), Colores, e Íconos/Logos/Imágenes (assets truncados o mal escalados).
-
-Devuelve tu respuesta ESTRICTAMENTE en formato JSON con la siguiente estructura:
-{
-  "findings": [
-    {
-      "category": "layout|typography|color|content|assets",
-      "title": "Título corto y técnico (ej. 'Inconsistencia en line-height')",
-      "expected": "Lo que indica el diseño (ej. 'Inter 16px, line-height 24px, color #333')",
-      "actual": "Lo que se implementó (ej. 'Roboto 14px, line-height 20px, color #555')",
-      "explanation": "Explicación del impacto visual o error específico (ej. 'El texto actual tiene más de 60 caracteres por línea reduciendo legibilidad...').",
-      "fix": "Código CSS sugerido o instrucción técnica exacta para corregir."
-    }
-  ],
-  "htmlReport": "<p>Reporte detallado en HTML (para fallback)</p>",
-  "criticalObservation": "Frase corta indicando la discrepancia más crítica",
-  "annotations": [
-    { "y_percent": 15, "text": "Ajustar margin-top a 24px" }
-  ]
-}
-NOTA: 'y_percent' es la posición vertical aproximada del error (0 a 100).`;
-
-    const payload = {
-      contents: [{
-        role: 'user',
-        parts: [
-          { text: prompt },
-          { inlineData: { mimeType: 'image/jpeg', data: base64DesignClean } },
-          { inlineData: { mimeType: 'image/jpeg', data: base64DevClean } }
-        ]
-      }],
-      generationConfig: {
-        responseMimeType: 'application/json'
-      }
-    };
-
+  const runClaudeQA = async (finalDesignSrc, finalDevSrc) => {
+    const vacio = (report) => ({ report, findings: [], observationMsg: '', annotations: [] });
+    if (!user) return vacio('Inicia sesión con Google para usar el análisis de IA. El Pixel Diff funciona sin iniciar sesión.');
     try {
-      const response = await fetch(apiUrl, {
+      const token = await user.getIdToken();
+      const response = await fetch(`${FUNCIONES}/qaVisual`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        headers: { 'Content-Type': 'application/json', 'X-Forma-Token': token },
+        body: JSON.stringify({ diseno: finalDesignSrc.split(',')[1], desarrollo: finalDevSrc.split(',')[1] })
       });
-
-      const data = await response.json();
-      if (data.candidates && data.candidates.length > 0) {
-        const text = data.candidates[0].content.parts[0].text;
-        try {
-          const cleanJson = text.replace(/```json/gi, '').replace(/```/gi, '').trim();
-          const parsed = JSON.parse(cleanJson);
-          return {
-            report: parsed.htmlReport || 'Reporte generado.',
-            findings: parsed.findings || [],
-            observationMsg: parsed.criticalObservation || 'Revisar diferencias resaltadas.',
-            annotations: parsed.annotations || []
-          };
-        } catch (err) {
-          console.error('JSON parse error:', err);
-          return { report: text, findings: [], observationMsg: '', annotations: [] };
-        }
-      } else {
-        return { report: 'No se pudo generar el reporte de IA.', findings: [], observationMsg: '', annotations: [] };
-      }
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) return vacio(data.error || 'No pudimos completar el análisis de IA.');
+      const parsed = JSON.parse(data.text);
+      return {
+        report: (parsed.findings || []).length ? '' : 'Sin diferencias relevantes entre el diseño y el desarrollo.',
+        findings: parsed.findings || [],
+        observationMsg: parsed.criticalObservation || 'Revisar diferencias resaltadas.',
+        annotations: parsed.annotations || []
+      };
     } catch (e) {
-      console.error('Gemini Error:', e);
-      return { report: 'Error de conexión al analizar con IA.', findings: [], observationMsg: '', annotations: [] };
+      console.error('Error de IA:', e);
+      return vacio('Error de conexión al analizar con IA.');
     }
   };
 
@@ -909,6 +857,13 @@ NOTA: 'y_percent' es la posición vertical aproximada del error (0 a 100).`;
               </div>
             </div>
 
+            <button
+              type="button"
+              onClick={loginConGoogle}
+              className="w-full mb-4 px-4 py-2.5 text-sm font-bold bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 rounded-xl shadow-sm transition-colors"
+            >
+              Entrar con Google (necesario para el análisis de IA)
+            </button>
             <form onSubmit={handleProfileSubmit} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Nombre</label>
@@ -970,6 +925,7 @@ NOTA: 'y_percent' es la posición vertical aproximada del error (0 a 100).`;
           {/* Perfil de Usuario Activo */}
           <button
             onClick={() => {
+              if (user) { cerrarSesion(); return; }
               setLoginName(currentProfile?.name === 'Invitado' ? '' : (currentProfile?.name || ''));
               setLoginEmail(currentProfile?.email === 'invitado@local' ? '' : (currentProfile?.email || ''));
               setShowUserModal(true);
