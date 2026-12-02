@@ -83,12 +83,12 @@ const ejemploHallazgos = () => ({
   report: '',
   observationMsg: 'Ejemplo ilustrativo: así se ven las correcciones con tus propias pantallas.',
   findings: [
-    { category: 'texto', severity: 'alta', element: 'Movimiento "Farmacia"', location: 'tercera fila de la lista', title: 'Fecha distinta al diseño', expected: '"Ayer 19:20"', actual: '"Hoy 09:15"', diffPx: '—', explanation: 'El texto de la fecha no coincide con el diseño. Revisa el formato y la fuente de datos.', fix: 'Mostrar "Ayer 19:20" (formato: Hoy/Ayer + hora HH:mm).' },
-    { category: 'color', severity: 'alta', element: 'Ícono de "Transferencia"', location: 'segunda fila de la lista', title: 'Color del ícono incorrecto', expected: '#5b4de0 (violeta)', actual: '≈ #c2312f (rojo)', diffPx: '—', explanation: 'El círculo de la segunda fila usa el color de error en vez del violeta de marca.', fix: 'background: #5b4de0;' },
-    { category: 'tamano', severity: 'media', element: 'Botón "Ver todos los movimientos"', location: 'parte inferior', title: 'Botón más bajo y con esquinas casi rectas', expected: 'Alto 52 px, radio 12 px', actual: 'Alto ≈ 44 px, radio ≈ 4 px', diffPx: '−8 px de alto; −8 px de radio', explanation: 'El botón se ve más pequeño y menos redondeado que en el diseño.', fix: 'height: 52px;\nborder-radius: 12px;' },
-    { category: 'tipografia', severity: 'media', element: 'Título "Hola, Camila"', location: 'bajo la barra superior', title: 'Tamaño de fuente menor', expected: 'Inter 26 px, peso 700', actual: 'Inter ≈ 22 px, peso 700', diffPx: '−4 px de tamaño', explanation: 'El título se ve más pequeño que en el diseño.', fix: 'font-size: 26px;' },
-    { category: 'espaciado', severity: 'media', element: 'Subtítulo "Estos son tus movimientos de hoy"', location: 'bajo el título', title: 'Separación excesiva bajo el título', expected: 'Subtítulo a 30 px bajo la línea del título', actual: 'Subtítulo ≈ 32 px bajo la línea del título, y el bloque completo ≈ 6–8 px más abajo', diffPx: '+8 px hacia abajo', explanation: 'Todo el bloque de saludo está desplazado hacia abajo respecto del diseño.', fix: 'margin-top: 0; /* quitar ≈ 8px */' },
-    { category: 'color', severity: 'baja', element: 'Botón "Ver todos los movimientos"', location: 'parte inferior', title: 'Violeta del botón más claro', expected: '#5b4de0', actual: '≈ #7466e8', diffPx: '—', explanation: 'El fondo del botón es un tono más claro que el del diseño.', fix: 'background: #5b4de0;' }
+    { category: 'texto', severity: 'alta', element: 'Movimiento "Farmacia"', location: 'tercera fila de la lista', region: { x: 23, y: 66, w: 19, h: 4 }, title: 'Fecha distinta al diseño', expected: '"Ayer 19:20"', actual: '"Hoy 09:15"', diffPx: '—', explanation: 'El texto de la fecha no coincide con el diseño. Revisa el formato y la fuente de datos.', fix: 'Mostrar "Ayer 19:20" (formato: Hoy/Ayer + hora HH:mm).' },
+    { category: 'color', severity: 'alta', element: 'Ícono de "Transferencia"', location: 'segunda fila de la lista', region: { x: 9, y: 48, w: 10, h: 5 }, title: 'Color del ícono incorrecto', expected: '#5b4de0 (violeta)', actual: '≈ #c2312f (rojo)', diffPx: '—', explanation: 'El círculo de la segunda fila usa el color de error en vez del violeta de marca.', fix: 'background: #5b4de0;' },
+    { category: 'tamano', severity: 'media', element: 'Botón "Ver todos los movimientos"', location: 'parte inferior', region: { x: 5.5, y: 81, w: 89, h: 8.5 }, title: 'Botón más bajo y con esquinas casi rectas', expected: 'Alto 52 px, radio 12 px', actual: 'Alto ≈ 44 px, radio ≈ 4 px', diffPx: '−8 px de alto; −8 px de radio', explanation: 'El botón se ve más pequeño y menos redondeado que en el diseño.', fix: 'height: 52px;\nborder-radius: 12px;' },
+    { category: 'tipografia', severity: 'media', element: 'Título "Hola, Camila"', location: 'bajo la barra superior', region: { x: 5.5, y: 14.5, w: 45, h: 5 }, title: 'Tamaño de fuente menor', expected: 'Inter 26 px, peso 700', actual: 'Inter ≈ 22 px, peso 700', diffPx: '−4 px de tamaño', explanation: 'El título se ve más pequeño que en el diseño.', fix: 'font-size: 26px;' },
+    { category: 'espaciado', severity: 'media', element: 'Subtítulo "Estos son tus movimientos de hoy"', location: 'bajo el título', region: { x: 5.5, y: 21, w: 70, h: 3.2 }, title: 'Separación excesiva bajo el título', expected: 'Subtítulo a 30 px bajo la línea del título', actual: 'Subtítulo ≈ 32 px bajo la línea del título, y el bloque completo ≈ 6–8 px más abajo', diffPx: '+8 px hacia abajo', explanation: 'Todo el bloque de saludo está desplazado hacia abajo respecto del diseño.', fix: 'margin-top: 0; /* quitar ≈ 8px */' },
+    { category: 'color', severity: 'baja', element: 'Botón "Ver todos los movimientos"', location: 'parte inferior', region: { x: 5.5, y: 81, w: 89, h: 8.5 }, title: 'Violeta del botón más claro', expected: '#5b4de0', actual: '≈ #7466e8', diffPx: '—', explanation: 'El fondo del botón es un tono más claro que el del diseño.', fix: 'background: #5b4de0;' }
   ],
   annotations: [
     { y_percent: 82, text: 'Alto y radio del botón' },
@@ -134,6 +134,9 @@ const ticketDe = (f, pantalla) => [
   f.diffPx && f.diffPx !== '—' ? `Diferencia: ${f.diffPx}` : '',
   f.fix ? `Corrección:\n${f.fix}` : ''
 ].filter(Boolean).join('\n');
+
+/** Ancho real del diseño en px CSS a partir del archivo: @1x hasta ~500, @2x hasta ~1000, @3x desde ahí. */
+const anchoCssAuto = (w) => (!w ? null : w <= 600 ? Math.round(w) : w <= 1000 ? Math.round(w / 2) : Math.round(w / 3));
 
 const MAX_SCREENS = 6;
 
@@ -196,6 +199,7 @@ export default function QAVisualizerApp() {
   const [shareMessage, setShareMessage] = useState('');
   const [anchoCss, setAnchoCss] = useState(''); // ancho real del diseño en px CSS, para medir en px
   const [filtroCategoria, setFiltroCategoria] = useState('todas');
+  const [hallazgoActivo, setHallazgoActivo] = useState(null);
   const [tolerancia, setTolerancia] = useState(30); // sensibilidad del diff: menor = más estricto
 
   // Guardado en la nube y vista compartida
@@ -471,11 +475,11 @@ export default function QAVisualizerApp() {
           updatedScreens[idx] = { ...updatedScreens[idx], analyzeProgress: 55 };
           setScreens([...updatedScreens]);
 
-          // Ejecutar Pixel Diff y QA Semántico en paralelo para cada pantalla
-          const [diffResult, aiResult] = await Promise.all([
-            performPixelDiff(finalDesignSrc, finalDevSrc, { tolerancia }),
-            (current.esEjemplo ? Promise.resolve(ejemploHallazgos()) : runClaudeQA(finalDesignSrc, finalDevSrc, Number(anchoCss) || current.designAnchoOriginal || null))
-          ]);
+          // Primero el mapa de píxeles; sus zonas con diferencia guían a la IA
+          const diffResult = await performPixelDiff(finalDesignSrc, finalDevSrc, { tolerancia });
+          const aiResult = current.esEjemplo
+            ? ejemploHallazgos()
+            : await runClaudeQA(finalDesignSrc, finalDevSrc, Number(anchoCss) || anchoCssAuto(current.designAnchoOriginal), diffResult.regiones, diffResult.altoImagen);
 
           updatedScreens[idx] = {
             ...current,
@@ -741,6 +745,43 @@ export default function QAVisualizerApp() {
     }
     const matchPct = total > 0 ? ((total - malas) / total) * 100 : 100;
 
+    // Zonas con diferencia: celdas vecinas que difieren se agrupan en un recuadro (hasta 12, las más grandes).
+    const mal = new Uint8Array(cw * ch);
+    for (let c = 0; c < mal.length; c++) if (conContenido[c] && difiere[c] > CELDA * CELDA * 0.06) mal[c] = 1;
+    const visto = new Uint8Array(cw * ch);
+    const regiones = [];
+    for (let c0 = 0; c0 < mal.length; c0++) {
+      if (!mal[c0] || visto[c0]) continue;
+      const pila = [c0];
+      visto[c0] = 1;
+      let minx = cw, miny = ch, maxx = 0, maxy = 0, peso = 0;
+      while (pila.length) {
+        const c = pila.pop();
+        const cx = c % cw, cy = Math.floor(c / cw);
+        peso++;
+        if (cx < minx) minx = cx;
+        if (cx > maxx) maxx = cx;
+        if (cy < miny) miny = cy;
+        if (cy > maxy) maxy = cy;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = cx + dx, ny = cy + dy;
+            if (nx < 0 || ny < 0 || nx >= cw || ny >= ch) continue;
+            const n = ny * cw + nx;
+            if (mal[n] && !visto[n]) { visto[n] = 1; pila.push(n); }
+          }
+        }
+      }
+      regiones.push({
+        x: (minx * CELDA / width) * 100,
+        y: (miny * CELDA / height) * 100,
+        w: ((maxx - minx + 1) * CELDA / width) * 100,
+        h: ((maxy - miny + 1) * CELDA / height) * 100,
+        peso
+      });
+    }
+    regiones.sort((a, b) => b.peso - a.peso);
+
     let computedDiffBox = null;
     if (maxGridKey && maxGridCount > 20) {
       computedDiffBox = {
@@ -751,7 +792,7 @@ export default function QAVisualizerApp() {
       };
     }
 
-    return { matchPct, diffDataUrl, diffBox: computedDiffBox, zonas: { total, difieren: malas }, alineacion };
+    return { matchPct, diffDataUrl, diffBox: computedDiffBox, zonas: { total, difieren: malas }, alineacion, regiones: regiones.slice(0, 12), altoImagen: height };
   };
 
   /** Recalcula el mapa de diferencias de una pantalla con otra sensibilidad (sin volver a alinear ni gastar IA). */
@@ -760,7 +801,7 @@ export default function QAVisualizerApp() {
     updateScreenField(screen.id, { matchScore: d.matchPct, diffSrc: d.diffDataUrl, diffBox: d.diffBox, zonas: d.zonas });
   };
 
-  const runClaudeQA = async (finalDesignSrc, finalDevSrc, anchoReal) => {
+  const runClaudeQA = async (finalDesignSrc, finalDevSrc, anchoReal, regiones, altoImagen) => {
     const vacio = (report) => ({ report, findings: [], observationMsg: '', annotations: [] });
     if (!user) return vacio('Inicia sesión con Google para usar el análisis de IA. El Pixel Diff funciona sin iniciar sesión.');
     try {
@@ -768,7 +809,7 @@ export default function QAVisualizerApp() {
       const response = await fetch(`${FUNCIONES}/qaVisual`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Forma-Token': token },
-        body: JSON.stringify({ diseno: finalDesignSrc.split(',')[1], desarrollo: finalDevSrc.split(',')[1], anchoImagen: (await loadImage(finalDesignSrc)).width, anchoCss: anchoReal || null })
+        body: JSON.stringify({ diseno: finalDesignSrc.split(',')[1], desarrollo: finalDevSrc.split(',')[1], anchoImagen: (await loadImage(finalDesignSrc)).width, anchoCss: anchoReal || null, altoImagen: altoImagen || null, regiones: (regiones || []).map(({ x, y, w, h }) => ({ x, y, w, h })) })
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) return vacio(data.error || 'No pudimos completar el análisis de IA.');
@@ -951,6 +992,39 @@ export default function QAVisualizerApp() {
     setIsDraggingSlider(true);
     updateSliderPosition(e);
   };
+
+  // --- Recuadros numerados de las correcciones sobre la imagen ---
+  const hallazgos = ordenarHallazgos(activeScreen?.aiFindings);
+  const hayRegiones = hallazgos.some((f) => f.region);
+  const irAHallazgo = (i) => {
+    setHallazgoActivo(i);
+    setFiltroCategoria('todas');
+    setActiveTab('report');
+    setTimeout(() => document.getElementById(`hallazgo-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
+  };
+  const renderMarcas = () => hallazgos.map((f, i) => {
+    if (!f.region || (filtroCategoria !== 'todas' && String(f.category || 'otro').toLowerCase() !== filtroCategoria)) return null;
+    const sev = severidadDe(f);
+    const color = sev === 'alta' ? 'border-red-500 bg-red-500/15' : sev === 'media' ? 'border-amber-500 bg-amber-500/15' : 'border-slate-500 bg-slate-500/10';
+    const punto = sev === 'alta' ? 'bg-red-600' : sev === 'media' ? 'bg-amber-600' : 'bg-slate-600';
+    // Varias correcciones sobre el mismo recuadro: sus números se ponen en fila para que ninguno tape a otro.
+    const repetidos = hallazgos.slice(0, i).filter((g) => g.region && g.region.x === f.region.x && g.region.y === f.region.y && g.region.w === f.region.w && g.region.h === f.region.h).length;
+    return (
+      <button
+        key={i}
+        type="button"
+        onMouseDown={(e) => e.stopPropagation()}
+        onTouchStart={(e) => e.stopPropagation()}
+        onClick={(e) => { e.stopPropagation(); irAHallazgo(i); }}
+        className={`absolute z-20 border-2 rounded-sm ${color} ${hallazgoActivo === i ? 'ring-2 ring-indigo-600' : ''}`}
+        style={{ left: `${f.region.x}%`, top: `${f.region.y}%`, width: `${Math.max(f.region.w, 2)}%`, height: `${Math.max(f.region.h, 1.5)}%` }}
+        aria-label={`Corrección ${i + 1}: ${f.title}`}
+        title={f.title}
+      >
+        <span className={`absolute -top-2.5 w-5 h-5 rounded-full text-[10px] font-bold text-white flex items-center justify-center ${punto}`} style={{ left: -10 + repetidos * 22 }}>{i + 1}</span>
+      </button>
+    );
+  });
 
   // --- UI Components ---
   return (
@@ -1223,7 +1297,7 @@ export default function QAVisualizerApp() {
                 />
               </div>
               <div className="flex items-center gap-2">
-                <label htmlFor="ancho-css" className="text-xs font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap" title="Ancho real del diseño en píxeles CSS. Si exportaste en @2x, escribe la mitad.">Ancho del diseño (px):</label>
+                <label htmlFor="ancho-css" className="text-xs font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap" title="Se detecta solo según el archivo (@1x, @2x o @3x). Escríbelo únicamente si la detección no es la correcta.">Ancho del diseño (px, opcional):</label>
                 <input
                   id="ancho-css"
                   type="number"
@@ -1231,7 +1305,7 @@ export default function QAVisualizerApp() {
                   max="4000"
                   value={anchoCss}
                   onChange={(e) => setAnchoCss(e.target.value)}
-                  placeholder="auto"
+                  placeholder={`auto${anchoCssAuto(screens[0]?.designAnchoOriginal) ? ` (${anchoCssAuto(screens[0].designAnchoOriginal)})` : ""}`}
                   className="w-20 px-2 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
                 />
               </div>
@@ -1735,21 +1809,22 @@ export default function QAVisualizerApp() {
                           ))}
                       </div>
                       <div className="grid grid-cols-1 gap-4">
-                        {ordenarHallazgos(activeScreen.aiFindings)
-                          .filter((f) => filtroCategoria === 'todas' || String(f.category || 'otro').toLowerCase() === filtroCategoria)
-                          .map((finding, idx) => {
+                        {hallazgos
+                          .map((f, i) => ({ f, i }))
+                          .filter(({ f }) => filtroCategoria === 'todas' || String(f.category || 'otro').toLowerCase() === filtroCategoria)
+                          .map(({ f: finding, i: idx }) => {
                             const cat = metaCategoria(finding.category);
                             const Icon = cat.Icon;
                             const sev = SEVERIDADES[severidadDe(finding)];
                             return (
-                              <div key={idx} className={`p-5 rounded-xl border ${cat.card} shadow-sm flex flex-col space-y-4`}>
+                              <div key={idx} id={`hallazgo-${idx}`} className={`p-5 rounded-xl border ${cat.card} shadow-sm flex flex-col space-y-4 ${hallazgoActivo === idx ? 'ring-2 ring-indigo-500' : ''}`}>
                                 <div className="flex flex-wrap items-start justify-between gap-3">
                                   <div className="flex items-start space-x-3">
                                     <div className={`p-2 bg-white rounded-lg shadow-sm border border-black/5 ${cat.icon}`}>
                                       <Icon size={20} />
                                     </div>
                                     <div>
-                                      <h4 className="font-bold text-lg text-slate-900 leading-snug">{finding.title}</h4>
+                                      <h4 className="font-bold text-lg text-slate-900 leading-snug"><span className="inline-flex items-center justify-center w-6 h-6 mr-2 rounded-full bg-slate-900 text-white text-xs align-middle">{idx + 1}</span>{finding.title}</h4>
                                       <div className="text-sm text-slate-600 mt-0.5">
                                         <span className="font-semibold">{cat.label}</span>
                                         {finding.element && <> · {finding.element}</>}
@@ -1759,6 +1834,14 @@ export default function QAVisualizerApp() {
                                   </div>
                                   <div className="flex items-center gap-2 print:hidden">
                                     <span className={`text-xs font-bold px-2.5 py-1 rounded-full border ${sev.cls}`}>Prioridad {sev.label.toLowerCase()}</span>
+                                    {finding.region && (
+                                      <button
+                                        onClick={() => { setHallazgoActivo(idx); setActiveTab('diff'); setTimeout(() => document.getElementById('imagen-diferencias')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60); }}
+                                        className="text-xs font-semibold text-indigo-700 hover:bg-white px-2.5 py-1.5 rounded-lg transition-colors"
+                                      >
+                                        Ver en la imagen
+                                      </button>
+                                    )}
                                     <button
                                       onClick={() => navigator.clipboard.writeText(ticketDe(finding, activeScreen.name)).then(() => showToast('Copiado para ticket'))}
                                       className="p-2 text-slate-500 hover:text-indigo-700 hover:bg-white rounded-lg transition-colors"
@@ -1880,11 +1963,12 @@ export default function QAVisualizerApp() {
                         <div className="flex items-center"><span className="w-4 h-4 bg-slate-800 rounded-sm mr-2 shadow-sm"></span> Alineación Perfecta</div>
                       </div>
 
-                      <div className="bg-slate-100 p-6 rounded-lg border border-slate-200 w-full text-center flex justify-center">
+                      <div id="imagen-diferencias" className="bg-slate-100 p-6 rounded-lg border border-slate-200 w-full text-center flex justify-center">
                         <div className="relative inline-block max-w-[450px] mx-auto shadow-lg bg-white">
-                          <img src={activeScreen.diffSrc} alt="Pixel Differences" className="block w-full h-auto" />
+                          <img src={activeScreen.diffSrc} alt="Mapa de diferencias entre diseño y desarrollo" className="block w-full h-auto" />
+                          {renderMarcas()}
 
-                          {activeScreen.diffBox && (
+                          {!hayRegiones && activeScreen.diffBox && (
                             <div
                               className="absolute border-4 border-yellow-400 bg-yellow-400/20 z-10 flex items-center justify-center cursor-help group transition-all duration-300 hover:bg-yellow-400/40"
                               style={{
@@ -1919,6 +2003,7 @@ export default function QAVisualizerApp() {
                         <div className="relative inline-block max-w-[450px] mx-auto shadow-lg bg-white overflow-hidden rounded-md border border-slate-300">
                           <img src={activeScreen.devProcessedSrc || activeScreen.devSrc} alt="Development" className="block w-full h-auto" />
                           <img src={activeScreen.designProcessedSrc || activeScreen.designSrc} alt="Design" className="absolute top-0 left-0 w-full h-auto animate-[blink_1s_infinite]" />
+                          {renderMarcas()}
                         </div>
                       </div>
                     </>
@@ -1986,6 +2071,8 @@ export default function QAVisualizerApp() {
                             <span className="text-indigo-600 mr-1 text-sm leading-none">●</span> {ann.text}
                           </div>
                         ))}
+
+                        {renderMarcas()}
 
                         <div
                           className="absolute top-0 bottom-0 w-[2px] bg-indigo-600 group-hover:bg-indigo-400 shadow-[0_0_15px_rgba(79,70,229,0.8)] pointer-events-none transition-colors"
