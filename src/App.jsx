@@ -7,7 +7,6 @@ import {
 import DOMPurify from 'dompurify';
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged } from 'firebase/auth';
-import { getFirestore, doc, setDoc, getDoc, collection, serverTimestamp, getDocs } from 'firebase/firestore';
 
 // --- Firebase (proyecto de Forma): solo para iniciar sesión con Google. La clave de Claude vive en el servidor. ---
 const enFormaDigital = typeof location !== 'undefined' && ['formadigital.cl', 'www.formadigital.cl'].includes(location.hostname);
@@ -21,8 +20,6 @@ const firebaseConfig = {
 };
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
-const db = null; // sin base de datos: las sesiones viven en memoria
-const appId = 'qa-visual';
 const FUNCIONES = 'https://southamerica-west1-forma-pro-cl26.cloudfunctions.net';
 
 // --- Helper Functions ---
@@ -111,12 +108,11 @@ const createEmptyScreen = (index) => ({
 // --- Main Application Component ---
 export default function QAVisualizerApp() {
   const [user, setUser] = useState(null);
+  const currentProfile = user ? { name: user.displayName || user.email, email: String(user.email || '').toLowerCase() } : null;
 
-  // --- Estados de Sesión de Usuario ---
-  const [currentProfile, setCurrentProfile] = useState(null); // { name, email }
-  const [showUserModal, setShowUserModal] = useState(true);
-  const [loginName, setLoginName] = useState('');
-  const [loginEmail, setLoginEmail] = useState('');
+  // --- Ingreso: nada bloquea la pantalla; se pide Google solo para IA, guardar y compartir ---
+  const [mostrarIngreso, setMostrarIngreso] = useState(false);
+  const [motivoIngreso, setMotivoIngreso] = useState('');
   const [loginError, setLoginError] = useState('');
   const [showUserMenu, setShowUserMenu] = useState(false);
 
@@ -139,116 +135,107 @@ export default function QAVisualizerApp() {
   const [activeTab, setActiveTab] = useState('report'); // report, diff, slider
   const [sessionId, setSessionId] = useState('');
   const [shareMessage, setShareMessage] = useState('');
+  const [tolerancia, setTolerancia] = useState(30); // sensibilidad del diff: menor = más estricto
 
-  // Estados para Dashboard de Métricas y Filtro por Usuario
+  // Guardado en la nube y vista compartida
+  const [guardado, setGuardado] = useState(''); // '' | 'guardando' | 'ok' | 'error'
+  const [soloLectura, setSoloLectura] = useState(false);
+  const [autorCompartido, setAutorCompartido] = useState('');
+  const [errorCompartido, setErrorCompartido] = useState('');
+
+  // Mis análisis
   const [appView, setAppView] = useState('main'); // 'main' | 'dashboard'
-  const [dashFilter, setDashFilter] = useState('mine'); // 'mine' | 'team'
-  const [allSessions, setAllSessions] = useState([]);
+  const [misSesiones, setMisSesiones] = useState([]);
   const [dashLoading, setDashLoading] = useState(false);
-  const [localHistory, setLocalHistory] = useState([]);
+  const [dashError, setDashError] = useState('');
 
   const showToast = (msg) => {
     setShareMessage(msg);
     setTimeout(() => setShareMessage(''), 4500);
   };
 
-  // Guardar sesión en historial en memoria
-  const persistLocalSession = (sessionRecord) => {
-    setLocalHistory((prev) => [sessionRecord, ...prev.filter((item) => item.id !== sessionRecord.id)].slice(0, 30));
-  };
-
-  // Iniciar o cambiar sesión de usuario
-  const handleProfileSubmit = (e) => {
-    e.preventDefault();
-    const trimmedName = loginName.trim();
-    const trimmedEmail = loginEmail.trim().toLowerCase();
-    if (!trimmedName || !trimmedEmail) {
-      setLoginError('Ingresa tu nombre y correo para guardar tus QA.');
-      return;
-    }
-    setCurrentProfile({ name: trimmedName, email: trimmedEmail });
+  const pedirIngreso = (motivo) => {
+    setMotivoIngreso(motivo);
     setLoginError('');
-    setShowUserModal(false);
-    setDashFilter('mine');
-    showToast(`Sesión iniciada como ${trimmedName}`);
+    setMostrarIngreso(true);
   };
 
-  const handleGuestContinue = () => {
-    setCurrentProfile({ name: 'Invitado', email: 'invitado@local' });
-    setLoginError('');
-    setShowUserModal(false);
-    setDashFilter('team');
-  };
-
-  // Cargar una sesión específica desde historial local o Firestore
-  const loadSession = async (id) => {
-    const localMatch = localHistory.find((s) => s.id === id);
-    if (localMatch) {
-      setFlowName(localMatch.flowName || '');
-      if (localMatch.screens && localMatch.screens.length > 0) {
-        setScreens(localMatch.screens);
-      } else {
-        // Compatibilidad con sesiones antiguas de una sola pantalla
-        setScreens([{
-          ...createEmptyScreen(1),
-          name: localMatch.flowName || 'Pantalla 1',
-          designSrc: localMatch.designSrc || null,
-          devSrc: localMatch.devSrc || null,
-          designProcessedSrc: localMatch.designProcessedSrc || null,
-          devProcessedSrc: localMatch.devProcessedSrc || null,
-          diffSrc: localMatch.diffSrc || null,
-          matchScore: localMatch.matchScore || 0,
-          aiReport: localMatch.aiReport || '',
-          aiFindings: localMatch.aiFindings || [],
-          analyzed: true
-        }]);
-      }
-      setActiveScreenIndex(0);
-      setSessionId(localMatch.id);
-      setActiveTab('report');
-      return;
+  /** Habla con la función qaVisual de Forma. Las acciones de la cuenta llevan el token de Google. */
+  const llamarServidor = async (cuerpo, conSesion = true) => {
+    const headers = { 'Content-Type': 'application/json' };
+    if (conSesion) {
+      if (!user) throw new Error('Inicia sesión con Google.');
+      headers['X-Forma-Token'] = await user.getIdToken();
     }
+    const r = await fetch(`${FUNCIONES}/qaVisual`, { method: 'POST', headers, body: JSON.stringify(cuerpo) });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'No pudimos completar la petición.');
+    return data;
+  };
 
-    if (!db || !user) return;
+  // Una imagen guardada no puede pesar más de ~450 KB en base64: se reduce lo necesario.
+  const ajustarPeso = async (src) => {
+    let actual = src;
+    for (let i = 0; i < 6 && actual.length > 440000; i++) {
+      const img = await loadImage(actual);
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * 0.85);
+      c.height = Math.round(img.height * 0.85);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      actual = c.toDataURL('image/jpeg', 0.7);
+    }
+    return actual;
+  };
+
+  /** Guarda el análisis en la cuenta de quien entró. Devuelve el id guardado. */
+  const guardarSesion = async (pantallas, nombre, idActual) => {
+    setGuardado('guardando');
     try {
-      const docSnap = await getDoc(doc(db, 'artifacts', appId, 'public', 'data', 'qa_sessions', id));
-      if (docSnap.exists()) {
-        const data = docSnap.data();
-        setFlowName(data.flowName || '');
-        if (data.screensSummary && data.screensSummary.length > 0) {
-          setScreens(data.screensSummary.map((sc, idx) => ({ ...createEmptyScreen(idx + 1), ...sc, analyzed: true })));
-        } else {
-          setScreens([{
-            ...createEmptyScreen(1),
-            name: 'Pantalla 1',
-            designSrc: data.designSrc || null,
-            devSrc: data.devSrc || null,
-            designProcessedSrc: data.designProcessedSrc || null,
-            devProcessedSrc: data.devProcessedSrc || null,
-            diffSrc: data.diffSrc || null,
-            matchScore: data.matchScore || 0,
-            aiReport: data.aiReport || '',
-            aiFindings: data.aiFindings || [],
-            analyzed: true
-          }]);
-        }
-        setActiveScreenIndex(0);
-        setSessionId(id);
-        setActiveTab('report');
+      const payload = [];
+      for (const p of pantallas) {
+        payload.push({
+          name: p.name, matchScore: p.matchScore, aiReport: p.aiReport, aiFindings: p.aiFindings,
+          observationMsg: p.observationMsg, annotations: p.annotations, alineacion: p.alineacion || null,
+          designSrc: await ajustarPeso(p.designProcessedSrc || p.designSrc),
+          devSrc: await ajustarPeso(p.devProcessedSrc || p.devSrc)
+        });
       }
-    } catch (err) {
-      console.error('Error loading session:', err);
+      const data = await llamarServidor({ accion: 'guardar', id: idActual || undefined, nombre, autorNombre: currentProfile?.name || '', pantallas: payload });
+      setGuardado('ok');
+      return data.id;
+    } catch (e) {
+      console.warn('No se pudo guardar:', e);
+      setGuardado('error');
+      return null;
     }
+  };
+
+  /** Arma las pantallas de una sesión guardada y vuelve a calcular el mapa de diferencias en este equipo. */
+  const hidratarSesion = async (ses) => {
+    const base = (ses.pantallas || []).map((p, i) => ({
+      ...createEmptyScreen(i + 1),
+      name: p.name, matchScore: p.matchScore, aiReport: p.aiReport || '', aiFindings: p.aiFindings || [],
+      observationMsg: p.observationMsg || '', annotations: p.annotations || [], alineacion: p.alineacion || null,
+      designSrc: p.designSrc, devSrc: p.devSrc, designProcessedSrc: p.designSrc, devProcessedSrc: p.devSrc, analyzed: true
+    }));
+    const completas = await Promise.all(base.map(async (sc) => {
+      const d = await performPixelDiff(sc.designProcessedSrc, sc.devProcessedSrc, { tolerancia: 30, alineacion: sc.alineacion || { dx: 0, dy: 0 } });
+      return { ...sc, diffSrc: d.diffDataUrl, diffBox: d.diffBox, zonas: d.zonas };
+    }));
+    setFlowName(ses.nombre || '');
+    setScreens(completas);
+    setActiveScreenIndex(0);
+    setSessionId(ses.id);
+    setGuardado('ok');
+    setActiveTab('report');
   };
 
   // Sesión de Google (compartida con Forma si ya entraste ahí)
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (u) => {
-      setUser(u && !u.isAnonymous ? u : null);
-      if (u && !u.isAnonymous && u.email) {
-        setCurrentProfile({ name: u.displayName || u.email, email: u.email.toLowerCase() });
-        setShowUserModal(false);
-      }
+      const real = u && !u.isAnonymous ? u : null;
+      setUser(real);
+      if (real) setMostrarIngreso(false);
     });
     return () => unsubscribe();
   }, []);
@@ -258,6 +245,7 @@ export default function QAVisualizerApp() {
     getRedirectResult(auth).catch((err) => {
       console.error('Ingreso con Google:', err);
       setLoginError('No pudimos completar el ingreso con Google. Intenta de nuevo.');
+      setMostrarIngreso(true);
     });
   }, []);
 
@@ -275,17 +263,31 @@ export default function QAVisualizerApp() {
 
   const cerrarSesion = async () => {
     await signOut(auth).catch(() => undefined);
-    setCurrentProfile(null);
-    setShowUserModal(true);
+    setMisSesiones([]);
+    setGuardado('');
+    setAppView('main');
   };
 
-  // Load session from URL if present
+  // Enlace compartido: #/v/{id}.{token} se abre sin cuenta, solo para leer.
   useEffect(() => {
-    const hash = window.location.hash.replace('#', '');
-    if (hash && user && db) {
-      loadSession(hash);
-    }
-  }, [user, db]);
+    const m = window.location.hash.match(/^#\/v\/([\w-]+)\.([\w-]+)$/);
+    if (!m) return;
+    setSoloLectura(true);
+    setStatusText('Abriendo análisis compartido...');
+    llamarServidor({ accion: 'ver', id: m[1], token: m[2] }, false)
+      .then((d) => { setAutorCompartido(d.sesion.autor || ''); return hidratarSesion(d.sesion); })
+      .catch((e) => setErrorCompartido(e.message))
+      .finally(() => setStatusText(''));
+  }, []);
+
+  // Escape cierra el menú y el cuadro de ingreso
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') { setShowUserMenu(false); setMostrarIngreso(false); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   // --- Gestión de Pantallas (Modo Múltiple / Lote) ---
   const addScreen = () => {
@@ -352,6 +354,7 @@ export default function QAVisualizerApp() {
     setScreens([createEmptyScreen(1)]);
     setActiveScreenIndex(0);
     setSessionId('');
+    setGuardado('');
     setShowAnnotations(false);
     setActiveTab('report');
   };
@@ -408,7 +411,7 @@ export default function QAVisualizerApp() {
 
           // Ejecutar Pixel Diff y QA Semántico en paralelo para cada pantalla
           const [diffResult, aiResult] = await Promise.all([
-            performPixelDiff(finalDesignSrc, finalDevSrc),
+            performPixelDiff(finalDesignSrc, finalDevSrc, { tolerancia }),
             runClaudeQA(finalDesignSrc, finalDevSrc)
           ]);
 
@@ -419,6 +422,8 @@ export default function QAVisualizerApp() {
             diffSrc: diffResult?.diffDataUrl || null,
             matchScore: diffResult?.matchPct || 0,
             diffBox: diffResult?.diffBox || null,
+            zonas: diffResult?.zonas || null,
+            alineacion: diffResult?.alineacion || null,
             aiReport: aiResult?.report || '',
             aiFindings: aiResult?.findings || [],
             observationMsg: aiResult?.observationMsg || '',
@@ -436,78 +441,15 @@ export default function QAVisualizerApp() {
       );
 
       const completed = updatedScreens.filter((s) => s.analyzed);
-      const avgScore = completed.length > 0
-        ? completed.reduce((acc, s) => acc + (s.matchScore || 0), 0) / completed.length
-        : 0;
-      const totalIssues = completed.reduce((acc, s) => acc + (s.aiFindings?.length || 0), 0);
-
-      const newId = sessionId || Math.random().toString(36).substring(2, 10);
-      const authorName = currentProfile?.name || 'Invitado';
-      const authorEmail = currentProfile?.email || 'invitado@local';
       const sessionTitle = flowName.trim() || (completed.length > 1 ? `Flujo (${completed.length} pantallas)` : completed[0]?.name || 'Revisión QA');
-
-      // Versión ligera para Firestore (evita exceder límite de 1MB en lotes grandes)
-      const screensSummary = completed.map((s) => ({
-        id: s.id,
-        name: s.name,
-        matchScore: s.matchScore,
-        aiReport: s.aiReport,
-        aiFindings: s.aiFindings,
-        observationMsg: s.observationMsg,
-        annotations: s.annotations
-      }));
-
-      const sessionRecord = {
-        id: newId,
-        flowName: sessionTitle,
-        authorName,
-        authorEmail,
-        screenCount: completed.length,
-        matchScore: avgScore,
-        totalIssues,
-        aiFindings: completed.flatMap((s) => s.aiFindings || []),
-        screens: completed,
-        screensSummary,
-        createdAtMs: Date.now()
-      };
-
-      persistLocalSession(sessionRecord);
-      setSessionId(newId);
       setActiveScreenIndex(0);
 
-      // Guardar automáticamente en Firestore si está disponible
-      if (user && db) {
-        try {
-          const sessionRef = doc(db, 'artifacts', appId, 'public', 'data', 'qa_sessions', newId);
-          const firestorePayload = {
-            userId: user.uid,
-            id: newId,
-            flowName: sessionTitle,
-            authorName,
-            authorEmail,
-            screenCount: completed.length,
-            matchScore: avgScore,
-            totalIssues,
-            aiFindings: sessionRecord.aiFindings,
-            screensSummary,
-            createdAtMs: sessionRecord.createdAtMs,
-            createdAt: serverTimestamp()
-          };
-
-          // Si es 1 sola pantalla, incluimos también las imágenes comprimidas para compartir link
-          if (completed.length === 1) {
-            firestorePayload.designSrc = completed[0].designSrc;
-            firestorePayload.devSrc = completed[0].devSrc;
-            firestorePayload.designProcessedSrc = completed[0].designProcessedSrc;
-            firestorePayload.devProcessedSrc = completed[0].devProcessedSrc;
-            firestorePayload.diffSrc = completed[0].diffSrc;
-            firestorePayload.aiReport = completed[0].aiReport;
-          }
-
-          await setDoc(sessionRef, firestorePayload);
-        } catch (saveErr) {
-          console.warn('No se pudo guardar automáticamente en Firestore:', saveErr);
-        }
+      // Con cuenta, el análisis queda guardado; sin cuenta, se avisa cómo conservarlo.
+      if (user) {
+        const idGuardado = await guardarSesion(completed, sessionTitle, sessionId);
+        if (idGuardado) setSessionId(idGuardado);
+      } else {
+        setGuardado('');
       }
 
       setStatusText('Completado');
@@ -609,46 +551,93 @@ export default function QAVisualizerApp() {
     return { finalDesignSrc, finalDevSrc };
   };
 
-  const performPixelDiff = async (src1, src2) => {
+  /**
+   * Compara diseño (src1) y desarrollo (src2).
+   * - Alinea el desarrollo: busca el desfase (hasta ±48 px vertical y ±16 px horizontal) que más lo acerca al diseño.
+   * - El puntaje cuenta zonas de 16×16 px con contenido: coincide la zona si menos del 6 % de sus píxeles difiere.
+   * - Devuelve el mapa de diferencias (rojo: solo en el diseño, cian: solo en el desarrollo).
+   */
+  const performPixelDiff = async (src1, src2, opciones = {}) => {
+    const tol = opciones.tolerancia ?? 30;
     const img1 = await loadImage(src1);
     const img2 = await loadImage(src2);
 
     const width = img1.width;
     const height = img1.height;
+    const lienzo = () => {
+      const c = document.createElement('canvas');
+      c.width = width;
+      c.height = height;
+      const x = c.getContext('2d', { willReadFrequently: true });
+      x.fillStyle = '#ffffff';
+      x.fillRect(0, 0, width, height);
+      return { c, x };
+    };
+    const A = lienzo();
+    A.x.drawImage(img1, 0, 0);
+    const Bsin = lienzo();
+    Bsin.x.drawImage(img2, 0, 0);
 
-    // Canvas for Figma
-    const canvas1 = document.createElement('canvas');
-    canvas1.width = width;
-    canvas1.height = height;
-    const ctx1 = canvas1.getContext('2d', { willReadFrequently: true });
-    ctx1.fillStyle = '#ffffff';
-    ctx1.fillRect(0, 0, width, height);
-    ctx1.drawImage(img1, 0, 0);
+    // 1) Alineación (solo si no viene fijada, p. ej. al reabrir un análisis guardado)
+    let alineacion = opciones.alineacion ?? null;
+    if (!alineacion) {
+      const E = 4;
+      const sw = Math.floor(width / E), sh = Math.floor(height / E);
+      const reducir = (cv) => {
+        const t = document.createElement('canvas');
+        t.width = sw; t.height = sh;
+        const tx = t.getContext('2d', { willReadFrequently: true });
+        tx.drawImage(cv, 0, 0, sw, sh);
+        const d = tx.getImageData(0, 0, sw, sh).data;
+        const g = new Float32Array(sw * sh);
+        for (let i = 0; i < g.length; i++) g[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+        return g;
+      };
+      const ga = reducir(A.c), gb = reducir(Bsin.c);
+      const error = (dx, dy) => {
+        let suma = 0, n = 0;
+        for (let y = 0; y < sh; y += 2) {
+          const y2 = y + dy;
+          if (y2 < 0 || y2 >= sh) continue;
+          for (let x = 0; x < sw; x += 2) {
+            const x2 = x + dx;
+            if (x2 < 0 || x2 >= sw) continue;
+            suma += Math.abs(ga[y * sw + x] - gb[y2 * sw + x2]);
+            n++;
+          }
+        }
+        return n > sw * sh * 0.1 ? suma / n : Infinity;
+      };
+      const base = error(0, 0);
+      let mejor = { dx: 0, dy: 0, e: base };
+      for (let dy = -12; dy <= 12; dy++) {
+        for (let dx = -4; dx <= 4; dx++) {
+          const e = error(dx, dy);
+          if (e < mejor.e) mejor = { dx, dy, e };
+        }
+      }
+      // Solo se corrige si mejora de forma clara; así no se "maquilla" una diferencia real.
+      alineacion = mejor.e < base * 0.85 ? { dx: mejor.dx * E, dy: mejor.dy * E } : { dx: 0, dy: 0 };
+    }
 
-    // Canvas for Dev
-    const canvas2 = document.createElement('canvas');
-    canvas2.width = width;
-    canvas2.height = height;
-    const ctx2 = canvas2.getContext('2d', { willReadFrequently: true });
-    ctx2.fillStyle = '#ffffff';
-    ctx2.fillRect(0, 0, width, height);
-    ctx2.drawImage(img2, 0, 0);
+    // El desarrollo se mueve por -(desfase): lo que está en (x+dx, y+dy) del desarrollo corresponde a (x, y) del diseño.
+    const B = lienzo();
+    B.x.drawImage(img2, -alineacion.dx, -alineacion.dy);
 
-    // Diff Canvas (Rayos X Anaglifo)
+    // 2) Diferencias
     const diffCanvas = document.createElement('canvas');
     diffCanvas.width = width;
     diffCanvas.height = height;
     const diffCtx = diffCanvas.getContext('2d');
-
-    const imgData1 = ctx1.getImageData(0, 0, width, height);
-    const imgData2 = ctx2.getImageData(0, 0, width, height);
+    const imgData1 = A.x.getImageData(0, 0, width, height);
+    const imgData2 = B.x.getImageData(0, 0, width, height);
     const diffData = diffCtx.createImageData(width, height);
 
-    let diffPixels = 0;
-    const totalPixels = width * height;
-
-    // Grid logic to find the largest cluster of errors
-    const gridSize = 60; // size of sectors to analyze
+    const CELDA = 16;
+    const cw = Math.ceil(width / CELDA), ch = Math.ceil(height / CELDA);
+    const conContenido = new Uint8Array(cw * ch);
+    const difiere = new Uint16Array(cw * ch);
+    const gridSize = 60;
     const grid = {};
     let maxGridCount = 0;
     let maxGridKey = null;
@@ -656,33 +645,24 @@ export default function QAVisualizerApp() {
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const i = (y * width + x) * 4;
-        const r1 = imgData1.data[i], g1 = imgData1.data[i + 1], b1 = imgData1.data[i + 2];
-        const r2 = imgData2.data[i], g2 = imgData2.data[i + 1], b2 = imgData2.data[i + 2];
+        const lum1 = 0.299 * imgData1.data[i] + 0.587 * imgData1.data[i + 1] + 0.114 * imgData1.data[i + 2];
+        const lum2 = 0.299 * imgData2.data[i] + 0.587 * imgData2.data[i + 1] + 0.114 * imgData2.data[i + 2];
 
-        // Convertir a escala de grises (luminancia)
-        const lum1 = 0.299 * r1 + 0.587 * g1 + 0.114 * b1;
-        const lum2 = 0.299 * r2 + 0.587 * g2 + 0.114 * b2;
+        // Anaglifo: el desarrollo en el canal rojo, el diseño en verde y azul.
+        diffData.data[i] = lum2;
+        diffData.data[i + 1] = lum1;
+        diffData.data[i + 2] = lum1;
+        diffData.data[i + 3] = 255;
 
-        // Mapeo Anaglifo:
-        // Figma afecta canales Verde y Azul (Cyan)
-        // Desarrollo afecta canal Rojo (Red)
-        diffData.data[i] = lum2;     // R
-        diffData.data[i + 1] = lum1; // G
-        diffData.data[i + 2] = lum1; // B
-        diffData.data[i + 3] = 255;  // Alpha
-
-        // Tolerancia de 30 para ignorar anti-aliasing leve
-        if (Math.abs(lum1 - lum2) > 30) {
-          diffPixels++;
-
-          // Map it to grid to find the most error-dense bounding box
-          const gx = Math.floor(x / gridSize);
-          const gy = Math.floor(y / gridSize);
-          const key = `${gx},${gy}`;
+        const c = Math.floor(y / CELDA) * cw + Math.floor(x / CELDA);
+        if (lum1 < 245 || lum2 < 245) conContenido[c] = 1;
+        if (Math.abs(lum1 - lum2) > tol) {
+          difiere[c]++;
+          const key = `${Math.floor(x / gridSize)},${Math.floor(y / gridSize)}`;
           grid[key] = (grid[key] || 0) + 1;
           if (grid[key] > maxGridCount) {
             maxGridCount = grid[key];
-            maxGridKey = { gx, gy };
+            maxGridKey = { gx: Math.floor(x / gridSize), gy: Math.floor(y / gridSize) };
           }
         }
       }
@@ -690,7 +670,14 @@ export default function QAVisualizerApp() {
 
     diffCtx.putImageData(diffData, 0, 0);
     const diffDataUrl = diffCanvas.toDataURL('image/jpeg', 0.8);
-    const matchPct = ((totalPixels - diffPixels) / totalPixels) * 100;
+
+    let total = 0, malas = 0;
+    for (let c = 0; c < conContenido.length; c++) {
+      if (!conContenido[c]) continue;
+      total++;
+      if (difiere[c] > CELDA * CELDA * 0.06) malas++;
+    }
+    const matchPct = total > 0 ? ((total - malas) / total) * 100 : 100;
 
     let computedDiffBox = null;
     if (maxGridKey && maxGridCount > 20) {
@@ -702,7 +689,13 @@ export default function QAVisualizerApp() {
       };
     }
 
-    return { matchPct, diffDataUrl, diffBox: computedDiffBox };
+    return { matchPct, diffDataUrl, diffBox: computedDiffBox, zonas: { total, difieren: malas }, alineacion };
+  };
+
+  /** Recalcula el mapa de diferencias de una pantalla con otra sensibilidad (sin volver a alinear ni gastar IA). */
+  const recalcularSensibilidad = async (screen, valor) => {
+    const d = await performPixelDiff(screen.designProcessedSrc || screen.designSrc, screen.devProcessedSrc || screen.devSrc, { tolerancia: valor, alineacion: screen.alineacion || { dx: 0, dy: 0 } });
+    updateScreenField(screen.id, { matchScore: d.matchPct, diffSrc: d.diffDataUrl, diffBox: d.diffBox, zonas: d.zonas });
   };
 
   const runClaudeQA = async (finalDesignSrc, finalDevSrc) => {
@@ -730,72 +723,116 @@ export default function QAVisualizerApp() {
     }
   };
 
+  /** Crea (o reutiliza) el enlace de solo lectura de este análisis y lo copia. */
   const saveAndShareSession = async () => {
-    if (!sessionId) {
+    if (!user) {
+      pedirIngreso('Para compartir un análisis necesitas iniciar sesión: así queda guardado y puedes retirar el enlace cuando quieras.');
+      return;
+    }
+    if (!analyzedScreens.length) {
       showToast('Primero ejecuta un análisis para compartir.');
       return;
     }
-    window.location.hash = sessionId;
     try {
-      await navigator.clipboard.writeText(window.location.href);
-      showToast('¡Link de la sesión copiado al portapapeles!');
-    } catch (err) {
-      showToast(`Sesión lista (#${sessionId}). Copia la URL del navegador.`);
+      let id = sessionId;
+      if (!id || guardado !== 'ok') {
+        id = await guardarSesion(analyzedScreens, flowName.trim() || analyzedScreens[0]?.name || 'Revisión QA', sessionId);
+        if (!id) throw new Error('No se pudo guardar el análisis. Intenta de nuevo en un momento.');
+        setSessionId(id);
+      }
+      const { token } = await llamarServidor({ accion: 'compartir', id, activar: true });
+      const url = `${window.location.origin}${window.location.pathname}#/v/${id}.${token}`;
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast('Enlace copiado. Quien lo abra verá este análisis sin necesitar cuenta; puedes retirarlo desde Mis análisis.');
+      } catch {
+        window.prompt('Copia este enlace:', url);
+      }
+    } catch (e) {
+      showToast(e.message || 'No pudimos crear el enlace.');
     }
   };
 
   const loadDashboard = async () => {
     setAppView('dashboard');
+    if (!user) return;
     setDashLoading(true);
+    setDashError('');
     try {
-      const mergedMap = new Map();
-
-      // 1. Sesiones en memoria
-      localHistory.forEach((item) => {
-        mergedMap.set(item.id, item);
-      });
-
-      // 2. Combinar con Firestore si está autenticado
-      if (db && user) {
-        try {
-          const querySnapshot = await getDocs(collection(db, 'artifacts', appId, 'public', 'data', 'qa_sessions'));
-          querySnapshot.forEach((docSnap) => {
-            const data = docSnap.data();
-            if (!mergedMap.has(docSnap.id)) {
-              mergedMap.set(docSnap.id, {
-                id: docSnap.id,
-                ...data,
-                createdAtMs: data.createdAt?.toMillis?.() || data.createdAtMs || 0
-              });
-            }
-          });
-        } catch (fbErr) {
-          console.warn('Error leyendo Firestore, usando historial en memoria:', fbErr);
-        }
-      }
-
-      const recent = Array.from(mergedMap.values());
-      recent.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
-      setAllSessions(recent);
-    } catch (err) {
-      console.error('Error loading dash', err);
+      const d = await llamarServidor({ accion: 'listar' });
+      setMisSesiones(d.sesiones || []);
+    } catch (e) {
+      setDashError(e.message || 'No pudimos cargar tus análisis.');
     } finally {
       setDashLoading(false);
     }
   };
 
-  // Filtrar métricas según "Mis QA" vs "Todo el equipo"
-  const filteredSessions = dashFilter === 'mine' && currentProfile
-    ? allSessions.filter((s) => s.authorEmail === currentProfile.email)
-    : allSessions;
+  const abrirMia = async (id) => {
+    try {
+      const d = await llamarServidor({ accion: 'abrir', id });
+      await hidratarSesion(d.sesion);
+      setAppView('main');
+    } catch (e) {
+      showToast(e.message || 'No pudimos abrir ese análisis.');
+    }
+  };
+
+  const borrarMia = async (id) => {
+    if (!window.confirm('¿Borrar este análisis? No se puede deshacer y su enlace compartido dejará de funcionar.')) return;
+    try {
+      await llamarServidor({ accion: 'borrar', id });
+      setMisSesiones((prev) => prev.filter((x) => x.id !== id));
+      if (id === sessionId) setSessionId('');
+    } catch (e) {
+      showToast(e.message || 'No pudimos borrarlo.');
+    }
+  };
+
+  const dejarDeCompartir = async (id) => {
+    try {
+      await llamarServidor({ accion: 'compartir', id, activar: false });
+      setMisSesiones((prev) => prev.map((x) => (x.id === id ? { ...x, compartido: false } : x)));
+      showToast('Listo: el enlace dejó de funcionar.');
+    } catch (e) {
+      showToast(e.message || 'No pudimos retirar el enlace.');
+    }
+  };
 
   const dashStats = {
-    totalQAs: filteredSessions.length,
-    avgScore: filteredSessions.length > 0
-      ? (filteredSessions.reduce((acc, s) => acc + (s.matchScore || 0), 0) / filteredSessions.length).toFixed(1)
-      : 0,
-    totalIssues: filteredSessions.reduce((acc, s) => acc + (s.totalIssues ?? (s.aiFindings ? s.aiFindings.length : 0)), 0),
-    recent: filteredSessions.slice(0, 25)
+    totalQAs: misSesiones.length,
+    avgScore: misSesiones.length > 0 ? (misSesiones.reduce((acc, x) => acc + (x.puntaje || 0), 0) / misSesiones.length).toFixed(1) : 0,
+    totalIssues: misSesiones.reduce((acc, x) => acc + (x.hallazgos || 0), 0),
+    recent: misSesiones
+  };
+
+  /** Dos pantallas de muestra (diseño y desarrollo con diferencias) para ver la herramienta funcionar sin subir nada. */
+  const cargarEjemplo = () => {
+    const dibujar = (dev) => {
+      const c = document.createElement('canvas');
+      c.width = 360; c.height = 640;
+      const x = c.getContext('2d');
+      x.fillStyle = '#ffffff'; x.fillRect(0, 0, 360, 640);
+      x.fillStyle = '#5b4de0'; x.fillRect(0, 0, 360, 72);
+      x.fillStyle = '#ffffff'; x.font = '700 20px Inter, sans-serif'; x.fillText('Mi cuenta', 20, 44);
+      x.fillStyle = '#1d1d27'; x.font = `700 ${dev ? 22 : 26}px Inter, sans-serif`; x.fillText('Hola, Camila', 20, dev ? 124 : 118);
+      x.fillStyle = '#5d5d6d'; x.font = '400 14px Inter, sans-serif'; x.fillText('Estos son tus movimientos de hoy', 20, dev ? 156 : 148);
+      for (let i = 0; i < 3; i++) {
+        const y = 190 + i * 96;
+        x.fillStyle = '#f6f6f9'; x.fillRect(20, y, 320, 80);
+        x.fillStyle = dev && i === 1 ? '#c2312f' : '#5b4de0'; x.beginPath(); x.arc(52, y + 40, 16, 0, Math.PI * 2); x.fill();
+        x.fillStyle = '#1d1d27'; x.font = '600 15px Inter, sans-serif'; x.fillText(['Supermercado', 'Transferencia', 'Farmacia'][i], 84, y + 36);
+        x.fillStyle = '#6e6e7d'; x.font = '400 13px Inter, sans-serif'; x.fillText(dev && i === 2 ? 'Hoy 09:15' : ['Hoy 10:42', 'Hoy 09:58', 'Ayer 19:20'][i], 84, y + 58);
+        x.fillStyle = '#1d1d27'; x.font = '700 15px Inter, sans-serif'; x.fillText(['-$24.990', '-$50.000', '-$8.450'][i], 252, y + 46);
+      }
+      x.fillStyle = dev ? '#7466e8' : '#5b4de0';
+      const r = dev ? 4 : 12;
+      x.beginPath(); x.roundRect(20, 520, 320, dev ? 44 : 52, r); x.fill();
+      x.fillStyle = '#ffffff'; x.font = '700 16px Inter, sans-serif'; x.textAlign = 'center'; x.fillText('Ver todos los movimientos', 180, dev ? 548 : 552);
+      return c.toDataURL('image/jpeg', 0.85);
+    };
+    setScreens([{ ...createEmptyScreen(1), name: 'Ejemplo: Mi cuenta', designSrc: dibujar(false), devSrc: dibujar(true), designFileName: 'diseno-ejemplo.jpg', devFileName: 'desarrollo-ejemplo.jpg' }]);
+    setFlowName('Ejemplo');
   };
 
   const downloadPDF = () => {
@@ -856,69 +893,29 @@ export default function QAVisualizerApp() {
   // --- UI Components ---
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 font-sans">
-      {/* Modal de Identificación de Usuario */}
-      {showUserModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 print:hidden">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95">
+      {/* Ingreso con Google: solo aparece cuando hace falta (IA, guardar, compartir) */}
+      {mostrarIngreso && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 print:hidden" onClick={() => setMostrarIngreso(false)}>
+          <div role="dialog" aria-modal="true" aria-labelledby="titulo-ingreso" className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center space-x-3 mb-4">
               <div className="bg-indigo-100 text-indigo-600 p-2.5 rounded-xl">
                 <User size={24} />
               </div>
               <div>
-                <h2 className="text-lg font-bold text-slate-900">Identifica tu Sesión</h2>
-                <p className="text-xs text-slate-500">Tus análisis QA quedarán asociados a tu usuario</p>
+                <h2 id="titulo-ingreso" className="text-lg font-bold text-slate-900">Inicia sesión para continuar</h2>
+                <p className="text-xs text-slate-500">Con tu cuenta de Google. Sin contraseñas.</p>
               </div>
             </div>
-
-            <button
-              type="button"
-              onClick={loginConGoogle}
-              className="w-full mb-4 px-4 py-2.5 text-sm font-bold bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 rounded-xl shadow-sm transition-colors"
-            >
-              Entrar con Google (necesario para el análisis de IA)
-            </button>
-            <form onSubmit={handleProfileSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Nombre</label>
-                <input
-                  type="text"
-                  value={loginName}
-                  onChange={(e) => setLoginName(e.target.value)}
-                  placeholder="Ej: Camila Rojas"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Correo o Usuario</label>
-                <input
-                  type="email"
-                  value={loginEmail}
-                  onChange={(e) => setLoginEmail(e.target.value)}
-                  placeholder="Ej: camila@empresa.cl"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
-                />
-              </div>
-
-              {loginError && (
-                <p className="text-xs text-red-600 font-medium">{loginError}</p>
-              )}
-
-              <div className="flex items-center justify-between pt-2 gap-3">
-                <button
-                  type="button"
-                  onClick={handleGuestContinue}
-                  className="px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl transition-colors"
-                >
-                  Entrar como Invitado
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-sm transition-colors"
-                >
-                  Comenzar
-                </button>
-              </div>
-            </form>
+            <p className="text-sm text-slate-600 mb-4">{motivoIngreso}</p>
+            {loginError && <p className="text-xs text-red-600 font-medium mb-3" role="alert">{loginError}</p>}
+            <div className="flex items-center justify-between gap-3">
+              <button type="button" onClick={() => setMostrarIngreso(false)} className="px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl transition-colors">
+                Ahora no
+              </button>
+              <button type="button" autoFocus onClick={loginConGoogle} className="px-5 py-2.5 text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-sm transition-colors">
+                Entrar con Google
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -941,67 +938,73 @@ export default function QAVisualizerApp() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          {/* Perfil de Usuario Activo: con sesión abre un menú; sin sesión abre el ingreso */}
-          <div className="relative">
-            <button
-              onClick={() => {
-                if (user) { setShowUserMenu((v) => !v); return; }
-                setLoginName(currentProfile?.name === 'Invitado' ? '' : (currentProfile?.name || ''));
-                setLoginEmail(currentProfile?.email === 'invitado@local' ? '' : (currentProfile?.email || ''));
-                setShowUserModal(true);
-              }}
-              aria-haspopup={user ? 'menu' : undefined}
-              aria-expanded={user ? showUserMenu : undefined}
-              className="flex items-center space-x-2 px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-sm font-semibold transition-colors"
-              title={user ? 'Tu cuenta' : 'Iniciar sesión'}
-            >
-              <User size={16} />
-              <span className="max-w-[140px] truncate">{currentProfile ? currentProfile.name : 'Iniciar Sesión'}</span>
-              {user && <ChevronDown size={14} className="opacity-60" />}
-            </button>
-            {user && showUserMenu && (
-              <>
-                <div className="fixed inset-0 z-30" onClick={() => setShowUserMenu(false)} />
-                <div role="menu" className="absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-xl shadow-lg z-40 p-2">
-                  <div className="px-3 py-2 border-b border-slate-100 mb-1">
-                    <div className="text-sm font-bold text-slate-900 truncate">{currentProfile?.name}</div>
-                    <div className="text-xs text-slate-500 truncate">{currentProfile?.email}</div>
+          {/* Cuenta: con sesión abre un menú; sin sesión invita a entrar */}
+          {!soloLectura && (
+            <div className="relative">
+              <button
+                onClick={() => {
+                  if (user) { setShowUserMenu((v) => !v); return; }
+                  pedirIngreso('Con tu cuenta puedes usar el análisis de IA, guardar tus análisis y compartirlos con un enlace.');
+                }}
+                aria-haspopup={user ? 'menu' : undefined}
+                aria-expanded={user ? showUserMenu : undefined}
+                className="flex items-center space-x-2 px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-sm font-semibold transition-colors"
+                title={user ? 'Tu cuenta' : 'Iniciar sesión'}
+              >
+                <User size={16} />
+                <span className="max-w-[140px] truncate">{currentProfile ? currentProfile.name : 'Iniciar sesión'}</span>
+                {user && <ChevronDown size={14} className="opacity-60" />}
+              </button>
+              {user && showUserMenu && (
+                <>
+                  <div className="fixed inset-0 z-30" onClick={() => setShowUserMenu(false)} />
+                  <div role="menu" className="absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-xl shadow-lg z-40 p-2">
+                    <div className="px-3 py-2 border-b border-slate-100 mb-1">
+                      <div className="text-sm font-bold text-slate-900 truncate">{currentProfile?.name}</div>
+                      <div className="text-xs text-slate-500 truncate">{currentProfile?.email}</div>
+                    </div>
+                    <button
+                      role="menuitem"
+                      onClick={() => { setShowUserMenu(false); cerrarSesion(); }}
+                      className="w-full flex items-center space-x-2 px-3 py-2 rounded-lg text-sm font-semibold text-red-600 hover:bg-red-50 transition-colors"
+                    >
+                      <LogOut size={16} />
+                      <span>Cerrar sesión</span>
+                    </button>
                   </div>
-                  <button
-                    role="menuitem"
-                    onClick={() => { setShowUserMenu(false); cerrarSesion(); }}
-                    className="w-full flex items-center space-x-2 px-3 py-2 rounded-lg text-sm font-semibold text-red-600 hover:bg-red-50 transition-colors"
-                  >
-                    <LogOut size={16} />
-                    <span>Cerrar sesión</span>
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
+                </>
+              )}
+            </div>
+          )}
 
-          <button
-            onClick={() => appView === 'dashboard' ? setAppView('main') : loadDashboard()}
-            className="flex items-center space-x-2 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-medium transition-colors"
-          >
-            {appView === 'dashboard' ? <SplitSquareHorizontal size={18} /> : <BarChart3 size={18} />}
-            <span>{appView === 'dashboard' ? 'Volver al Analizador' : 'Panel de Métricas'}</span>
-          </button>
+          {!soloLectura && (
+            <button
+              onClick={() => appView === 'dashboard' ? setAppView('main') : loadDashboard()}
+              className="flex items-center space-x-2 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-medium transition-colors"
+            >
+              {appView === 'dashboard' ? <SplitSquareHorizontal size={18} /> : <BarChart3 size={18} />}
+              <span>{appView === 'dashboard' ? 'Volver al análisis' : 'Mis análisis'}</span>
+            </button>
+          )}
 
           {hasResults && appView === 'main' && (
             <>
-              <button onClick={resetAll} className="flex items-center space-x-2 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-medium transition-colors">
-                <PlusCircle size={18} />
-                <span>Nuevo Análisis</span>
-              </button>
+              {!soloLectura && (
+                <button onClick={resetAll} className="flex items-center space-x-2 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-medium transition-colors">
+                  <PlusCircle size={18} />
+                  <span>Nuevo análisis</span>
+                </button>
+              )}
               <button onClick={downloadPDF} className="flex items-center space-x-2 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-medium transition-colors">
                 <Download size={18} />
                 <span>Exportar PDF</span>
               </button>
-              <button onClick={saveAndShareSession} className="flex items-center space-x-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-md font-medium transition-colors">
-                <Share2 size={18} />
-                <span>Compartir Link</span>
-              </button>
+              {!soloLectura && (
+                <button onClick={saveAndShareSession} className="flex items-center space-x-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-md font-medium transition-colors">
+                  <Share2 size={18} />
+                  <span>Compartir enlace</span>
+                </button>
+              )}
             </>
           )}
         </div>
@@ -1018,115 +1021,90 @@ export default function QAVisualizerApp() {
       <main className="max-w-6xl mx-auto p-4 sm:p-6 space-y-6">
         {appView === 'dashboard' ? (
           <div className="space-y-6 animate-in fade-in pb-12">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <h2 className="text-2xl font-bold text-slate-800 flex items-center">
-                <BarChart3 className="mr-3 text-indigo-600" size={28} />
-                Panel Histórico de Métricas
-              </h2>
+            <h2 className="text-2xl font-bold text-slate-800 flex items-center">
+              <BarChart3 className="mr-3 text-indigo-600" size={28} />
+              Mis análisis
+            </h2>
 
-              {/* Filtro Mis QA / Todo el Equipo */}
-              <div className="inline-flex bg-white p-1 rounded-xl border border-slate-200 shadow-sm">
-                <button
-                  onClick={() => setDashFilter('mine')}
-                  className={`flex items-center space-x-1.5 px-4 py-2 rounded-lg text-sm font-semibold transition-colors ${dashFilter === 'mine' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
-                >
-                  <User size={16} />
-                  <span>Mis QA ({currentProfile?.name || 'Invitado'})</span>
-                </button>
-                <button
-                  onClick={() => setDashFilter('team')}
-                  className={`flex items-center space-x-1.5 px-4 py-2 rounded-lg text-sm font-semibold transition-colors ${dashFilter === 'team' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
-                >
-                  <Users size={16} />
-                  <span>Todo el equipo</span>
+            {!user ? (
+              <div className="bg-white p-10 rounded-2xl border border-slate-200 shadow-sm text-center">
+                <p className="text-slate-600 mb-4">Inicia sesión para ver, reabrir y compartir tus análisis guardados.</p>
+                <button onClick={() => pedirIngreso('Tus análisis se guardan en tu cuenta de Google.')} className="px-5 py-2.5 text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-sm transition-colors">
+                  Entrar con Google
                 </button>
               </div>
-            </div>
-
-            {dashLoading ? (
+            ) : dashLoading ? (
               <div className="flex justify-center items-center py-20 text-slate-500">
-                <RefreshCw className="animate-spin mr-3" size={24} /> Recopilando métricas...
+                <RefreshCw className="animate-spin mr-3" size={24} /> Cargando tus análisis...
               </div>
+            ) : dashError ? (
+              <div className="p-6 text-center text-red-600 bg-red-50 border border-red-200 rounded-xl" role="alert">{dashError}</div>
             ) : (
               <>
-                {/* KPIs Principales */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                   <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col items-center justify-center text-center">
-                    <div className="text-sm font-bold text-slate-500 uppercase tracking-wider mb-2">Total QA Realizados</div>
+                    <div className="text-sm font-bold text-slate-500 uppercase tracking-wider mb-2">Análisis guardados</div>
                     <div className="text-5xl font-black text-indigo-600">{dashStats.totalQAs}</div>
                   </div>
                   <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col items-center justify-center text-center">
-                    <div className="text-sm font-bold text-slate-500 uppercase tracking-wider mb-2">Promedio de Exactitud</div>
+                    <div className="text-sm font-bold text-slate-500 uppercase tracking-wider mb-2">Coincidencia promedio</div>
                     <div className="text-5xl font-black" style={{ color: dashStats.avgScore > 90 ? '#059669' : dashStats.avgScore > 75 ? '#d97706' : '#dc2626' }}>
                       {dashStats.avgScore}%
                     </div>
                   </div>
                   <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col items-center justify-center text-center">
-                    <div className="text-sm font-bold text-slate-500 uppercase tracking-wider mb-2">Defectos Totales Detectados</div>
+                    <div className="text-sm font-bold text-slate-500 uppercase tracking-wider mb-2">Defectos detectados</div>
                     <div className="text-5xl font-black text-red-500">{dashStats.totalIssues}</div>
                   </div>
                 </div>
 
-                {/* Lista de Sesiones Recientes */}
                 <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden mt-8">
-                  <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex justify-between items-center">
+                  <div className="px-6 py-4 border-b border-slate-200 bg-slate-50">
                     <h3 className="font-bold text-slate-800 flex items-center">
-                      <List className="mr-2 text-indigo-600" size={20} />
-                      {dashFilter === 'mine' ? `Revisiones de ${currentProfile?.name || 'Invitado'}` : 'Revisiones Recientes del Equipo'}
+                      <List className="mr-2 text-indigo-600" size={20} /> Tus revisiones
                     </h3>
                   </div>
                   <div className="divide-y divide-slate-100">
-                    {dashStats.recent.map((session, i) => (
-                      <div key={session.id || i} className="px-6 py-5 flex flex-col md:flex-row md:items-center justify-between hover:bg-slate-50 transition-colors gap-4">
-                        <div className="flex items-center space-x-4">
-                          <div className="w-14 h-14 bg-indigo-50 border border-indigo-100 rounded-xl flex flex-col items-center justify-center text-indigo-700 flex-shrink-0">
-                            <span className="text-[10px] font-bold uppercase">QA ID</span>
-                            <span className="text-sm font-black">{session.id.substring(0, 4)}</span>
+                    {dashStats.recent.map((sesion) => (
+                      <div key={sesion.id} className="px-6 py-5 flex flex-col md:flex-row md:items-center justify-between hover:bg-slate-50 transition-colors gap-4">
+                        <div>
+                          <div className="font-bold text-slate-800 text-base flex flex-wrap items-center gap-2">
+                            <span>{sesion.nombre}</span>
+                            {sesion.pantallasN > 1 && (
+                              <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">{sesion.pantallasN} pantallas</span>
+                            )}
+                            {sesion.compartido && (
+                              <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Compartido</span>
+                            )}
                           </div>
-                          <div>
-                            <div className="font-bold text-slate-800 text-base flex flex-wrap items-center gap-2">
-                              <span>{session.flowName || `Revisión #${dashStats.totalQAs - i}`}</span>
-                              {session.screenCount > 1 && (
-                                <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">
-                                  {session.screenCount} pantallas
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-sm text-slate-500 flex flex-wrap items-center gap-3 mt-1">
-                              <span className="flex items-center">
-                                <User size={13} className="mr-1 text-slate-400" /> {session.authorName || 'Anónimo'}
-                              </span>
-                              <span className="flex items-center">
-                                <Calendar size={13} className="mr-1 text-slate-400" />
-                                {session.createdAtMs ? new Date(session.createdAtMs).toLocaleString() : 'Fecha desconocida'}
-                              </span>
-                            </div>
+                          <div className="text-sm text-slate-500 flex items-center gap-1 mt-1">
+                            <Calendar size={13} className="text-slate-400" />
+                            {sesion.actualizada ? new Date(sesion.actualizada).toLocaleString('es-CL') : 'Fecha desconocida'}
                           </div>
                         </div>
-                        <div className="flex flex-row items-center space-x-6">
+                        <div className="flex flex-wrap items-center gap-4">
                           <div className="text-right">
-                            <div className="font-black text-lg" style={{ color: session.matchScore > 90 ? '#059669' : session.matchScore > 75 ? '#d97706' : '#dc2626' }}>
-                              {Number(session.matchScore || 0).toFixed(1)}% Match
+                            <div className="font-black text-lg" style={{ color: sesion.puntaje > 90 ? '#059669' : sesion.puntaje > 75 ? '#d97706' : '#dc2626' }}>
+                              {Number(sesion.puntaje || 0).toFixed(1)}% de coincidencia
                             </div>
-                            <div className="text-sm font-medium text-slate-500">
-                              {session.totalIssues ?? (session.aiFindings || []).length} Defectos
-                            </div>
+                            <div className="text-sm font-medium text-slate-500">{sesion.hallazgos || 0} defectos</div>
                           </div>
-                          <button
-                            onClick={() => { setAppView('main'); loadSession(session.id); }}
-                            className="px-4 py-2 bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-50 hover:border-indigo-300 rounded-lg text-sm font-bold transition-colors shadow-sm"
-                          >
-                            Ver Detalle
+                          <button onClick={() => abrirMia(sesion.id)} className="px-4 py-2 bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-50 rounded-lg text-sm font-bold transition-colors shadow-sm">
+                            Abrir
+                          </button>
+                          {sesion.compartido && (
+                            <button onClick={() => dejarDeCompartir(sesion.id)} className="px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition-colors">
+                              Dejar de compartir
+                            </button>
+                          )}
+                          <button onClick={() => borrarMia(sesion.id)} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" aria-label={`Borrar ${sesion.nombre}`} title="Borrar">
+                            <Trash2 size={16} />
                           </button>
                         </div>
                       </div>
                     ))}
                     {dashStats.recent.length === 0 && (
-                      <div className="p-12 text-center text-slate-500 text-base">
-                        {dashFilter === 'mine'
-                          ? `Aún no tienes reportes QA guardados bajo ${currentProfile?.name || 'tu usuario'}.`
-                          : 'Aún no hay reportes QA guardados en la base de datos de este equipo.'}
-                      </div>
+                      <div className="p-12 text-center text-slate-500 text-base">Aún no tienes análisis guardados. Haz uno y quedará aquí.</div>
                     )}
                   </div>
                 </div>
@@ -1138,25 +1116,55 @@ export default function QAVisualizerApp() {
             {/* PDF Only Header */}
             <div className="hidden print:block mb-8">
               <h2 className="text-2xl font-bold text-slate-800 border-b pb-2">
-                QA Visual · Forma Digital — {flowName || `Session ${sessionId || 'Local'}`}
+                QA Visual · Forma Digital — {flowName || 'Análisis'}
               </h2>
               <p className="text-slate-500 mt-2">
-                Usuario: {currentProfile?.name || 'Invitado'} • Generado el {new Date().toLocaleString()}
+                Usuario: {currentProfile?.name || 'Sin cuenta'} • Generado el {new Date().toLocaleString()}
               </p>
             </div>
 
+            {soloLectura && (
+              <div className="bg-indigo-50 border border-indigo-200 text-indigo-900 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
+                <span className="text-sm font-medium">
+                  {errorCompartido
+                    ? errorCompartido
+                    : statusText
+                      ? statusText
+                      : `Estás viendo un análisis compartido${autorCompartido ? ` por ${autorCompartido}` : ''}. Solo lectura.`}
+                </span>
+                <a href={window.location.pathname} className="text-sm font-bold text-indigo-700 underline">Hacer mi propio análisis</a>
+              </div>
+            )}
+            {!soloLectura && hasResults && !user && (
+              <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
+                <span className="text-sm font-medium">Estás sin cuenta: este análisis no se guarda y se pierde al cerrar la página.</span>
+                <button onClick={() => pedirIngreso('Con tu cuenta el análisis queda guardado y puedes compartirlo con un enlace.')} className="text-sm font-bold text-amber-900 underline">Iniciar sesión para guardarlo</button>
+              </div>
+            )}
+            {!soloLectura && user && hasResults && guardado && (
+              <div className="text-xs text-slate-500 print:hidden" role="status">
+                {guardado === 'guardando' ? 'Guardando en tu cuenta...' : guardado === 'ok' ? 'Guardado en tu cuenta.' : 'No pudimos guardarlo en la nube por ahora; el análisis sigue disponible en esta página.'}
+              </div>
+            )}
+            {!soloLectura && (
+              <>
             {/* Barra de Nombre de Sesión / Flujo + Agregar Pantalla */}
             <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 print:hidden">
               <div className="flex-1 flex items-center space-x-3">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap">Nombre del Flujo:</span>
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap">Nombre del análisis:</span>
                 <input
                   type="text"
                   value={flowName}
                   onChange={(e) => setFlowName(e.target.value)}
-                  placeholder="Ej: Flujo Cuenta Ahorro UF (Opcional)"
+                  placeholder="Ej: Flujo cuenta de ahorro (opcional)"
                   className="w-full px-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
                 />
               </div>
+              {!screens.some((sc) => sc.designSrc || sc.devSrc) && (
+                <button onClick={cargarEjemplo} className="flex items-center justify-center px-4 py-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-sm font-bold transition-colors whitespace-nowrap">
+                  Probar con un ejemplo
+                </button>
+              )}
               <button
                 onClick={addScreen}
                 disabled={isProcessing || screens.length >= MAX_SCREENS}
@@ -1266,14 +1274,14 @@ export default function QAVisualizerApp() {
                                 <div className={`flex ${isCompact ? 'flex-row items-center px-3 space-x-3' : 'flex-col items-center justify-center'} ${density.slotH} bg-white rounded-lg border border-indigo-200`}>
                                   <RefreshCw className="animate-spin text-indigo-600 flex-shrink-0" size={isCompact ? 16 : 24} />
                                   <div className={`${isCompact ? 'flex-1 min-w-0' : 'w-2/3 mt-2 text-center'}`}>
-                                    <div className="text-xs font-semibold text-indigo-700 truncate">Cargando Figma... {screen.designProgress}%</div>
+                                    <div className="text-xs font-semibold text-indigo-700 truncate">Cargando diseño... {screen.designProgress}%</div>
                                     <div className="w-full bg-slate-200 rounded-full h-1.5 mt-1 overflow-hidden">
                                       <div className="bg-indigo-600 h-1.5 transition-all duration-200" style={{ width: `${screen.designProgress}%` }} />
                                     </div>
                                   </div>
                                 </div>
                               ) : !screen.designSrc ? (
-                                <label className={`flex ${isCompact ? 'flex-row items-center justify-start px-3 space-x-2.5' : 'flex-col items-center justify-center'} ${density.slotH} border border-slate-200 bg-white rounded-lg cursor-pointer hover:bg-slate-50 transition-colors`}>
+                                <label className={`flex ${isCompact ? 'flex-row items-center justify-start px-3 space-x-2.5' : 'flex-col items-center justify-center'} ${density.slotH} border border-slate-200 bg-white rounded-lg cursor-pointer hover:bg-slate-50 transition-colors focus-within:ring-2 focus-within:ring-indigo-600`}>
                                   <Upload className={`${isCompact ? 'w-4 h-4 flex-shrink-0' : 'w-8 h-8 mb-2'} text-indigo-400`} />
                                   <div className={isCompact ? 'min-w-0' : 'text-center'}>
                                     <p className="text-xs text-slate-600 truncate">
@@ -1282,7 +1290,7 @@ export default function QAVisualizerApp() {
                                     </p>
                                     {!isCompact && <p className="text-[11px] text-slate-400 mt-1">PNG, JPG (Exportación Figma)</p>}
                                   </div>
-                                  <input type="file" className="hidden" accept="image/*" onChange={(e) => processDesignFile(screen.id, e.target.files?.[0])} />
+                                  <input type="file" className="sr-only" accept="image/*" onChange={(e) => processDesignFile(screen.id, e.target.files?.[0])} />
                                 </label>
                               ) : isCompact ? (
                                 <div className={`relative flex items-center space-x-3 px-2 ${density.slotH} rounded-lg border border-slate-200 bg-white group`}>
@@ -1347,14 +1355,14 @@ export default function QAVisualizerApp() {
                                 <div className={`flex ${isCompact ? 'flex-row items-center px-3 space-x-3' : 'flex-col items-center justify-center'} ${density.slotH} bg-white rounded-lg border border-indigo-200`}>
                                   <RefreshCw className="animate-spin text-indigo-600 flex-shrink-0" size={isCompact ? 16 : 24} />
                                   <div className={`${isCompact ? 'flex-1 min-w-0' : 'w-2/3 mt-2 text-center'}`}>
-                                    <div className="text-xs font-semibold text-indigo-700 truncate">Procesando Dev... {screen.devProgress}%</div>
+                                    <div className="text-xs font-semibold text-indigo-700 truncate">Procesando desarrollo... {screen.devProgress}%</div>
                                     <div className="w-full bg-slate-200 rounded-full h-1.5 mt-1 overflow-hidden">
                                       <div className="bg-indigo-600 h-1.5 transition-all duration-200" style={{ width: `${screen.devProgress}%` }} />
                                     </div>
                                   </div>
                                 </div>
                               ) : !screen.devSrc ? (
-                                <label className={`flex ${isCompact ? 'flex-row items-center justify-start px-3 space-x-2.5' : 'flex-col items-center justify-center'} ${density.slotH} border border-slate-200 bg-white rounded-lg cursor-pointer hover:bg-slate-50 transition-colors`}>
+                                <label className={`flex ${isCompact ? 'flex-row items-center justify-start px-3 space-x-2.5' : 'flex-col items-center justify-center'} ${density.slotH} border border-slate-200 bg-white rounded-lg cursor-pointer hover:bg-slate-50 transition-colors focus-within:ring-2 focus-within:ring-indigo-600`}>
                                   <FileVideo className={`${isCompact ? 'w-4 h-4 flex-shrink-0' : 'w-8 h-8 mb-2'} text-indigo-400`} />
                                   <div className={isCompact ? 'min-w-0' : 'text-center'}>
                                     <p className="text-xs text-slate-600 truncate">
@@ -1363,7 +1371,7 @@ export default function QAVisualizerApp() {
                                     </p>
                                     {!isCompact && <p className="text-[11px] text-slate-400 mt-1">Extraeremos fotograma si es video</p>}
                                   </div>
-                                  <input type="file" className="hidden" accept="image/*,video/*" onChange={(e) => processDevFile(screen.id, e.target.files?.[0])} />
+                                  <input type="file" className="sr-only" accept="image/*,video/*" onChange={(e) => processDevFile(screen.id, e.target.files?.[0])} />
                                 </label>
                               ) : isCompact ? (
                                 <div className={`relative flex items-center space-x-3 px-2 ${density.slotH} rounded-lg border border-slate-200 bg-white group`}>
@@ -1430,11 +1438,11 @@ export default function QAVisualizerApp() {
                                     <span className="text-[10px] font-bold uppercase tracking-wider opacity-75">Resultado QA</span>
                                   )}
                                   <span className={`${isCompact && count >= 4 ? 'text-base' : 'text-xl'} font-black leading-tight ${scoreStyle.pct}`}>
-                                    {score}% Match
+                                    {score}% coincide
                                   </span>
                                 </div>
                                 <span className={`text-[11px] font-semibold ${scoreStyle.sub}`}>
-                                  {findingsCount === 0 ? 'Sin defectos' : `${findingsCount} ${findingsCount === 1 ? 'defecto' : 'defectos'}`}
+                                  {findingsCount === 0 ? (screen.aiReport?.startsWith('Sin diferencias') ? 'Sin defectos' : 'Sin análisis de IA') : `${findingsCount} ${findingsCount === 1 ? 'defecto' : 'defectos'}`}
                                 </span>
                               </button>
                             ) : screen.designSrc && screen.devSrc ? (
@@ -1478,7 +1486,7 @@ export default function QAVisualizerApp() {
                           ? `Analizar ${pendingScreens.length} ${pendingScreens.length === 1 ? 'pantalla pendiente' : 'pantallas pendientes'}`
                           : pendingScreens.length > 1
                             ? `Ejecutar Análisis QA (${pendingScreens.length} pantallas)`
-                            : 'Ejecutar Análisis QA Automático'}
+                            : 'Ejecutar análisis'}
                       </span>
                     </>
                   )}
@@ -1492,6 +1500,8 @@ export default function QAVisualizerApp() {
                   </div>
                 )}
               </div>
+            )}
+              </>
             )}
           </>
         )}
@@ -1534,27 +1544,27 @@ export default function QAVisualizerApp() {
 
             <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden print:border-none print:shadow-none">
               {/* Tab Headers */}
-              <div className="flex border-b border-slate-200 bg-slate-50 print:hidden">
+              <div role="tablist" className="flex border-b border-slate-200 bg-slate-50 print:hidden">
                 <button
-                  onClick={() => setActiveTab('report')}
+                  role="tab" aria-selected={activeTab === 'report'} onClick={() => setActiveTab('report')}
                   className={`flex-1 py-4 px-6 font-semibold flex items-center justify-center space-x-2 transition-colors ${activeTab === 'report' ? 'bg-white text-indigo-600 border-t-2 border-indigo-600' : 'text-slate-500 hover:text-slate-700'}`}
                 >
                   <FileText size={18} />
                   <span>Reporte de IA</span>
                 </button>
                 <button
-                  onClick={() => setActiveTab('diff')}
+                  role="tab" aria-selected={activeTab === 'diff'} onClick={() => setActiveTab('diff')}
                   className={`flex-1 py-4 px-6 font-semibold flex items-center justify-center space-x-2 transition-colors ${activeTab === 'diff' ? 'bg-white text-indigo-600 border-t-2 border-indigo-600' : 'text-slate-500 hover:text-slate-700'}`}
                 >
                   <Layers size={18} />
-                  <span>Pixel Diff Map</span>
+                  <span>Mapa de diferencias</span>
                 </button>
                 <button
-                  onClick={() => setActiveTab('slider')}
+                  role="tab" aria-selected={activeTab === 'slider'} onClick={() => setActiveTab('slider')}
                   className={`flex-1 py-4 px-6 font-semibold flex items-center justify-center space-x-2 transition-colors ${activeTab === 'slider' ? 'bg-white text-indigo-600 border-t-2 border-indigo-600' : 'text-slate-500 hover:text-slate-700'}`}
                 >
                   <SplitSquareHorizontal size={18} />
-                  <span>Comparación Lado a Lado</span>
+                  <span>Comparar con deslizador</span>
                 </button>
               </div>
 
@@ -1585,8 +1595,13 @@ export default function QAVisualizerApp() {
                       {activeScreen.matchScore > 95 ? '¡Excelente Implementación!' : activeScreen.matchScore > 80 ? 'Implementación Aceptable' : 'Requiere Mejoras Críticas'}
                     </h3>
                     <p className="text-slate-500 text-sm md:text-base leading-relaxed">
-                      El {Math.round(activeScreen.matchScore || 0)}% de los píxeles coinciden exactamente con el diseño original.
-                      {activeScreen.matchScore <= 95 && ' Revisa los hallazgos semánticos a continuación para alinear los detalles restantes.'}
+                      {activeScreen.zonas
+                        ? `${activeScreen.zonas.total - activeScreen.zonas.difieren} de ${activeScreen.zonas.total} zonas con contenido coinciden con el diseño.`
+                        : `El ${Math.round(activeScreen.matchScore || 0)}% de las zonas con contenido coincide con el diseño.`}
+                      {activeScreen.alineacion && (activeScreen.alineacion.dx || activeScreen.alineacion.dy)
+                        ? ` Alineamos el desarrollo automáticamente (${Math.abs(activeScreen.alineacion.dy)} px ${activeScreen.alineacion.dy > 0 ? 'hacia arriba' : 'hacia abajo'}${activeScreen.alineacion.dx ? `, ${Math.abs(activeScreen.alineacion.dx)} px ${activeScreen.alineacion.dx > 0 ? 'a la izquierda' : 'a la derecha'}` : ''}) para no penalizar un simple desfase.`
+                        : ''}
+                      {activeScreen.matchScore <= 95 && ' Revisa los hallazgos a continuación para cerrar las diferencias restantes.'}
                     </p>
 
                     {activeScreen.aiFindings && activeScreen.aiFindings.length > 0 && (
@@ -1700,7 +1715,7 @@ export default function QAVisualizerApp() {
                 <div className={`${activeTab === 'diff' ? 'block' : 'hidden'} print:block print:mt-12`}>
                   <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 space-y-4 md:space-y-0">
                     <h2 className="text-xl font-bold flex items-center text-slate-800 print:text-black">
-                      <Layers className="mr-2 text-indigo-600" /> Inspector de Desviaciones — {activeScreen.name}
+                      <Layers className="mr-2 text-indigo-600" /> Mapa de diferencias — {activeScreen.name}
                     </h2>
 
                     <div className="flex bg-slate-100 p-1 rounded-lg border border-slate-200">
@@ -1708,17 +1723,35 @@ export default function QAVisualizerApp() {
                         onClick={() => setDiffViewMode('xray')}
                         className={`px-4 py-1.5 text-sm font-semibold rounded-md transition-colors ${diffViewMode === 'xray' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
                       >
-                        Rayos X (Anaglifo)
+                        Superposición (rojo y cian)
                       </button>
                       <button
                         onClick={() => setDiffViewMode('blink')}
                         className={`px-4 py-1.5 text-sm font-semibold rounded-md transition-colors ${diffViewMode === 'blink' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
                       >
-                        Modo Parpadeo (Blink)
+                        Parpadeo
                       </button>
                     </div>
                   </div>
 
+                  {activeScreen.diffSrc && !soloLectura && (
+                    <div className="flex flex-wrap items-center gap-3 mb-4 text-sm print:hidden">
+                      <label htmlFor="sensibilidad" className="font-semibold text-slate-700">Sensibilidad</label>
+                      <span className="text-xs text-slate-500">Más estricta</span>
+                      <input
+                        id="sensibilidad"
+                        type="range"
+                        min="10"
+                        max="80"
+                        step="5"
+                        value={tolerancia}
+                        onChange={(e) => { const v = Number(e.target.value); setTolerancia(v); recalcularSensibilidad(activeScreen, v); }}
+                        className="w-48 accent-indigo-600"
+                        aria-valuetext={`Tolerancia de ${tolerancia}`}
+                      />
+                      <span className="text-xs text-slate-500">Más permisiva</span>
+                    </div>
+                  )}
                   {!activeScreen.diffSrc ? (
                     <div className="p-10 text-center text-slate-500 bg-slate-50 rounded-xl border border-slate-200">
                       Las imágenes visuales de esta sesión histórica no se almacenaron en la nube para ahorrar espacio, pero el Reporte de IA está completo.
@@ -1789,7 +1822,7 @@ export default function QAVisualizerApp() {
                         <div className={`block w-10 h-6 rounded-full transition-colors ${showAnnotations ? 'bg-indigo-600' : 'bg-slate-300'}`}></div>
                         <div className={`dot absolute left-1 top-1 bg-white w-4 h-4 rounded-full transition-transform ${showAnnotations ? 'transform translate-x-4' : ''}`}></div>
                       </div>
-                      <div className="ml-3 text-sm font-semibold text-slate-700">Mostrar Análisis sobre Imagen</div>
+                      <div className="ml-3 text-sm font-semibold text-slate-700">Mostrar notas sobre la imagen</div>
                     </label>
                   </div>
 
@@ -1802,9 +1835,22 @@ export default function QAVisualizerApp() {
                       <p className="text-sm text-slate-500 mb-4">El desarrollo fue escalado y alineado para igualar el diseño original.</p>
                       <div
                         ref={sliderRef}
-                        className="relative w-full max-w-[450px] mx-auto bg-slate-100 rounded-xl cursor-ew-resize overflow-hidden border border-slate-300 shadow-inner group select-none touch-none"
+                        className="relative w-full max-w-[450px] mx-auto bg-slate-100 rounded-xl cursor-ew-resize overflow-hidden border border-slate-300 shadow-inner group select-none touch-none focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
                         onMouseDown={handleSliderInteractionStart}
                         onTouchStart={handleSliderInteractionStart}
+                        tabIndex={0}
+                        role="slider"
+                        aria-label="Comparar diseño y desarrollo"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={Math.round(sliderPos)}
+                        aria-valuetext={`${Math.round(sliderPos)}% diseño visible`}
+                        onKeyDown={(e) => {
+                          if (e.key === 'ArrowLeft') { e.preventDefault(); setSliderPos((v) => Math.max(0, v - 5)); }
+                          if (e.key === 'ArrowRight') { e.preventDefault(); setSliderPos((v) => Math.min(100, v + 5)); }
+                          if (e.key === 'Home') { e.preventDefault(); setSliderPos(0); }
+                          if (e.key === 'End') { e.preventDefault(); setSliderPos(100); }
+                        }}
                       >
                         <img src={activeScreen.devProcessedSrc || activeScreen.devSrc} alt="Development Aligned" className="block w-full h-auto pointer-events-none" />
 
