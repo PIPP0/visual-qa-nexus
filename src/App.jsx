@@ -135,8 +135,8 @@ const ticketDe = (f, pantalla) => [
   f.fix ? `Corrección:\n${f.fix}` : ''
 ].filter(Boolean).join('\n');
 
-/** Ancho real del diseño en px CSS a partir del archivo: @1x hasta ~500, @2x hasta ~1000, @3x desde ahí. */
-const anchoCssAuto = (w) => (!w || w < 200 ? null : w <= 600 ? Math.round(w) : w <= 1000 ? Math.round(w / 2) : Math.round(w / 3));
+/** Ancho por defecto: pantalla de celular estándar (iPhone actual), en px CSS. */
+const ANCHO_CELULAR = 390;
 
 const MAX_SCREENS = 6;
 
@@ -198,7 +198,7 @@ export default function QAVisualizerApp() {
   const [sessionId, setSessionId] = useState('');
   const [shareMessage, setShareMessage] = useState('');
   const [mostrarAjusteAncho, setMostrarAjusteAncho] = useState(false);
-  const [anchoCss, setAnchoCss] = useState(''); // ancho real del diseño en px CSS, para medir en px
+  const [anchoCss, setAnchoCss] = useState(String(ANCHO_CELULAR)); // ancho real del diseño en px CSS, para medir en px
   const [filtroCategoria, setFiltroCategoria] = useState('todas');
   const [hallazgoActivo, setHallazgoActivo] = useState(null);
   const [tolerancia, setTolerancia] = useState(30); // sensibilidad del diff: menor = más estricto
@@ -480,7 +480,7 @@ export default function QAVisualizerApp() {
           const diffResult = await performPixelDiff(finalDesignSrc, finalDevSrc, { tolerancia });
           const aiResult = current.esEjemplo
             ? ejemploHallazgos()
-            : await runClaudeQA(finalDesignSrc, finalDevSrc, Number(anchoCss) || anchoCssAuto(current.designAnchoOriginal), diffResult.regiones, diffResult.altoImagen);
+            : await runClaudeQA(finalDesignSrc, finalDevSrc, Number(anchoCss) || ANCHO_CELULAR, diffResult.regiones, diffResult.altoImagen);
 
           updatedScreens[idx] = {
             ...current,
@@ -1300,7 +1300,7 @@ export default function QAVisualizerApp() {
               {/* Ajuste técnico: oculto por defecto; el ancho se detecta solo */}
               {mostrarAjusteAncho ? (
                 <div className="flex items-center gap-2">
-                  <label htmlFor="ancho-css" className="text-xs font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap" title="Cuántos píxeles de ancho tiene la pantalla en Figma (por ejemplo 390). Solo cámbialo si las medidas salen escaladas.">Ancho en Figma (px):</label>
+                  <label htmlFor="ancho-css" className="text-xs font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap" title="Cuántos píxeles de ancho tiene la pantalla en Figma (por ejemplo 390). Por defecto 390, un celular estándar. Cámbialo si tu diseño es de tablet o escritorio.">Ancho en Figma (px):</label>
                   <input
                     id="ancho-css"
                     type="number"
@@ -1308,13 +1308,13 @@ export default function QAVisualizerApp() {
                     max="4000"
                     value={anchoCss}
                     onChange={(e) => setAnchoCss(e.target.value)}
-                    placeholder="auto"
+                    placeholder={String(ANCHO_CELULAR)}
                     className="w-20 px-2 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
                   />
                 </div>
               ) : (
                 <button type="button" onClick={() => setMostrarAjusteAncho(true)} className="text-xs font-semibold text-slate-500 hover:text-indigo-700 underline whitespace-nowrap">
-                  Ajustar medidas
+                  Medidas para celular de {anchoCss || ANCHO_CELULAR} px · Cambiar
                 </button>
               )}
               {!screens.some((sc) => sc.designSrc || sc.devSrc) && (
