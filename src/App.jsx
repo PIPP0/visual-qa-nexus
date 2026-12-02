@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   Upload, FileImage, FileVideo, Play, CheckCircle2, AlertCircle, Search, FileText, Download, Share2,
   Layers, SplitSquareHorizontal, Check, RefreshCw, X, Type, LayoutTemplate, Palette, MessageSquare,
-  Activity, BarChart3, List, Calendar, PlusCircle, User, Users, LogOut, Trash2, Plus, ChevronDown
+  Activity, BarChart3, List, Calendar, PlusCircle, User, Users, LogOut, Trash2, Plus, ChevronDown, Ruler, MinusCircle, SpellCheck, Maximize2, AlignLeft, ClipboardCopy
 } from 'lucide-react';
 import DOMPurify from 'dompurify';
 import { initializeApp } from 'firebase/app';
@@ -78,6 +78,63 @@ const loadImage = (src) => new Promise((resolve) => {
   img.src = src;
 });
 
+/** Correcciones de ilustración para las pantallas de ejemplo (coinciden con cómo se dibujan en cargarEjemplo). No usa IA. */
+const ejemploHallazgos = () => ({
+  report: '',
+  observationMsg: 'Ejemplo ilustrativo: así se ven las correcciones con tus propias pantallas.',
+  findings: [
+    { category: 'texto', severity: 'alta', element: 'Movimiento "Farmacia"', location: 'tercera fila de la lista', title: 'Fecha distinta al diseño', expected: '"Ayer 19:20"', actual: '"Hoy 09:15"', diffPx: '—', explanation: 'El texto de la fecha no coincide con el diseño. Revisa el formato y la fuente de datos.', fix: 'Mostrar "Ayer 19:20" (formato: Hoy/Ayer + hora HH:mm).' },
+    { category: 'color', severity: 'alta', element: 'Ícono de "Transferencia"', location: 'segunda fila de la lista', title: 'Color del ícono incorrecto', expected: '#5b4de0 (violeta)', actual: '≈ #c2312f (rojo)', diffPx: '—', explanation: 'El círculo de la segunda fila usa el color de error en vez del violeta de marca.', fix: 'background: #5b4de0;' },
+    { category: 'tamano', severity: 'media', element: 'Botón "Ver todos los movimientos"', location: 'parte inferior', title: 'Botón más bajo y con esquinas casi rectas', expected: 'Alto 52 px, radio 12 px', actual: 'Alto ≈ 44 px, radio ≈ 4 px', diffPx: '−8 px de alto; −8 px de radio', explanation: 'El botón se ve más pequeño y menos redondeado que en el diseño.', fix: 'height: 52px;\nborder-radius: 12px;' },
+    { category: 'tipografia', severity: 'media', element: 'Título "Hola, Camila"', location: 'bajo la barra superior', title: 'Tamaño de fuente menor', expected: 'Inter 26 px, peso 700', actual: 'Inter ≈ 22 px, peso 700', diffPx: '−4 px de tamaño', explanation: 'El título se ve más pequeño que en el diseño.', fix: 'font-size: 26px;' },
+    { category: 'espaciado', severity: 'media', element: 'Subtítulo "Estos son tus movimientos de hoy"', location: 'bajo el título', title: 'Separación excesiva bajo el título', expected: 'Subtítulo a 30 px bajo la línea del título', actual: 'Subtítulo ≈ 32 px bajo la línea del título, y el bloque completo ≈ 6–8 px más abajo', diffPx: '+8 px hacia abajo', explanation: 'Todo el bloque de saludo está desplazado hacia abajo respecto del diseño.', fix: 'margin-top: 0; /* quitar ≈ 8px */' },
+    { category: 'color', severity: 'baja', element: 'Botón "Ver todos los movimientos"', location: 'parte inferior', title: 'Violeta del botón más claro', expected: '#5b4de0', actual: '≈ #7466e8', diffPx: '—', explanation: 'El fondo del botón es un tono más claro que el del diseño.', fix: 'background: #5b4de0;' }
+  ],
+  annotations: [
+    { y_percent: 82, text: 'Alto y radio del botón' },
+    { y_percent: 20, text: 'Título y espaciado' },
+    { y_percent: 40, text: 'Color del ícono' },
+    { y_percent: 58, text: 'Fecha distinta' }
+  ]
+});
+
+// Tipos de corrección para desarrollo (los antiguos —layout, typography, content, assets— se siguen leyendo)
+const CATEGORIAS = {
+  espaciado: { label: 'Espaciado', Icon: Ruler, card: 'bg-violet-50 border-violet-200', icon: 'text-violet-600' },
+  elemento_faltante: { label: 'Falta un elemento', Icon: MinusCircle, card: 'bg-red-50 border-red-200', icon: 'text-red-600' },
+  elemento_sobrante: { label: 'Sobra un elemento', Icon: PlusCircle, card: 'bg-orange-50 border-orange-200', icon: 'text-orange-600' },
+  texto: { label: 'Texto y ortografía', Icon: SpellCheck, card: 'bg-amber-50 border-amber-200', icon: 'text-amber-600' },
+  tipografia: { label: 'Tipografía', Icon: Type, card: 'bg-blue-50 border-blue-200', icon: 'text-blue-600' },
+  color: { label: 'Color', Icon: Palette, card: 'bg-pink-50 border-pink-200', icon: 'text-pink-600' },
+  tamano: { label: 'Tamaño', Icon: Maximize2, card: 'bg-teal-50 border-teal-200', icon: 'text-teal-600' },
+  alineacion: { label: 'Alineación', Icon: AlignLeft, card: 'bg-purple-50 border-purple-200', icon: 'text-purple-600' },
+  imagen_icono: { label: 'Imagen o ícono', Icon: FileImage, card: 'bg-emerald-50 border-emerald-200', icon: 'text-emerald-600' },
+  layout: { label: 'Layout', Icon: LayoutTemplate, card: 'bg-purple-50 border-purple-200', icon: 'text-purple-600' },
+  typography: { label: 'Tipografía', Icon: Type, card: 'bg-blue-50 border-blue-200', icon: 'text-blue-600' },
+  content: { label: 'Contenido', Icon: MessageSquare, card: 'bg-orange-50 border-orange-200', icon: 'text-orange-600' },
+  assets: { label: 'Imagen o ícono', Icon: FileImage, card: 'bg-emerald-50 border-emerald-200', icon: 'text-emerald-600' },
+  otro: { label: 'Otro', Icon: AlertCircle, card: 'bg-slate-50 border-slate-200', icon: 'text-slate-500' }
+};
+const metaCategoria = (c) => CATEGORIAS[String(c || '').toLowerCase()] || CATEGORIAS.otro;
+const SEVERIDADES = {
+  alta: { label: 'Alta', cls: 'bg-red-100 text-red-700 border-red-200', orden: 0 },
+  media: { label: 'Media', cls: 'bg-amber-100 text-amber-800 border-amber-200', orden: 1 },
+  baja: { label: 'Baja', cls: 'bg-slate-100 text-slate-600 border-slate-200', orden: 2 }
+};
+const severidadDe = (f) => (SEVERIDADES[f?.severity] ? f.severity : 'media');
+const ordenarHallazgos = (lista) => [...(lista || [])].sort((a, b) => SEVERIDADES[severidadDe(a)].orden - SEVERIDADES[severidadDe(b)].orden);
+
+/** Texto listo para pegar en un ticket (Jira, Linear, GitHub). */
+const ticketDe = (f, pantalla) => [
+  `[${SEVERIDADES[severidadDe(f)].label}] ${f.title}${pantalla ? ` — ${pantalla}` : ''}`,
+  f.element ? `Elemento: ${f.element}${f.location ? ` (${f.location})` : ''}` : '',
+  `Tipo: ${metaCategoria(f.category).label}`,
+  f.expected ? `Esperado (Figma): ${f.expected}` : '',
+  f.actual ? `Actual (desarrollo): ${f.actual}` : '',
+  f.diffPx && f.diffPx !== '—' ? `Diferencia: ${f.diffPx}` : '',
+  f.fix ? `Corrección:\n${f.fix}` : ''
+].filter(Boolean).join('\n');
+
 const MAX_SCREENS = 6;
 
 const createEmptyScreen = (index) => ({
@@ -87,6 +144,8 @@ const createEmptyScreen = (index) => ({
   devSrc: null,
   designFileName: '',
   devFileName: '',
+  designAnchoOriginal: null,
+  esEjemplo: false,
   designLoading: false,
   designProgress: 0,
   devLoading: false,
@@ -135,6 +194,8 @@ export default function QAVisualizerApp() {
   const [activeTab, setActiveTab] = useState('report'); // report, diff, slider
   const [sessionId, setSessionId] = useState('');
   const [shareMessage, setShareMessage] = useState('');
+  const [anchoCss, setAnchoCss] = useState(''); // ancho real del diseño en px CSS, para medir en px
+  const [filtroCategoria, setFiltroCategoria] = useState('todas');
   const [tolerancia, setTolerancia] = useState(30); // sensibilidad del diff: menor = más estricto
 
   // Guardado en la nube y vista compartida
@@ -320,7 +381,8 @@ export default function QAVisualizerApp() {
     updateScreenField(screenId, { designLoading: true, designProgress: 25, designFileName: file.name });
     try {
       const base64 = await fileToBase64(file);
-      updateScreenField(screenId, { designProgress: 70 });
+      const original = await loadImage(base64);
+      updateScreenField(screenId, { designProgress: 70, designAnchoOriginal: original.width });
       const compressed = await compressImage(base64);
       updateScreenField(screenId, { designSrc: compressed, designLoading: false, designProgress: 100, analyzed: false, diffSrc: null, aiFindings: [], aiReport: '' });
     } catch (err) {
@@ -412,7 +474,7 @@ export default function QAVisualizerApp() {
           // Ejecutar Pixel Diff y QA Semántico en paralelo para cada pantalla
           const [diffResult, aiResult] = await Promise.all([
             performPixelDiff(finalDesignSrc, finalDevSrc, { tolerancia }),
-            runClaudeQA(finalDesignSrc, finalDevSrc)
+            (current.esEjemplo ? Promise.resolve(ejemploHallazgos()) : runClaudeQA(finalDesignSrc, finalDevSrc, Number(anchoCss) || current.designAnchoOriginal || null))
           ]);
 
           updatedScreens[idx] = {
@@ -698,7 +760,7 @@ export default function QAVisualizerApp() {
     updateScreenField(screen.id, { matchScore: d.matchPct, diffSrc: d.diffDataUrl, diffBox: d.diffBox, zonas: d.zonas });
   };
 
-  const runClaudeQA = async (finalDesignSrc, finalDevSrc) => {
+  const runClaudeQA = async (finalDesignSrc, finalDevSrc, anchoReal) => {
     const vacio = (report) => ({ report, findings: [], observationMsg: '', annotations: [] });
     if (!user) return vacio('Inicia sesión con Google para usar el análisis de IA. El Pixel Diff funciona sin iniciar sesión.');
     try {
@@ -706,7 +768,7 @@ export default function QAVisualizerApp() {
       const response = await fetch(`${FUNCIONES}/qaVisual`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Forma-Token': token },
-        body: JSON.stringify({ diseno: finalDesignSrc.split(',')[1], desarrollo: finalDevSrc.split(',')[1] })
+        body: JSON.stringify({ diseno: finalDesignSrc.split(',')[1], desarrollo: finalDevSrc.split(',')[1], anchoImagen: (await loadImage(finalDesignSrc)).width, anchoCss: anchoReal || null })
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) return vacio(data.error || 'No pudimos completar el análisis de IA.');
@@ -831,7 +893,7 @@ export default function QAVisualizerApp() {
       x.fillStyle = '#ffffff'; x.font = '700 16px Inter, sans-serif'; x.textAlign = 'center'; x.fillText('Ver todos los movimientos', 180, dev ? 548 : 552);
       return c.toDataURL('image/jpeg', 0.85);
     };
-    setScreens([{ ...createEmptyScreen(1), name: 'Ejemplo: Mi cuenta', designSrc: dibujar(false), devSrc: dibujar(true), designFileName: 'diseno-ejemplo.jpg', devFileName: 'desarrollo-ejemplo.jpg' }]);
+    setScreens([{ ...createEmptyScreen(1), name: 'Ejemplo: Mi cuenta', esEjemplo: true, designSrc: dibujar(false), devSrc: dibujar(true), designFileName: 'diseno-ejemplo.jpg', devFileName: 'desarrollo-ejemplo.jpg' }]);
     setFlowName('Ejemplo');
   };
 
@@ -1158,6 +1220,19 @@ export default function QAVisualizerApp() {
                   onChange={(e) => setFlowName(e.target.value)}
                   placeholder="Ej: Flujo cuenta de ahorro (opcional)"
                   className="w-full px-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <label htmlFor="ancho-css" className="text-xs font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap" title="Ancho real del diseño en píxeles CSS. Si exportaste en @2x, escribe la mitad.">Ancho del diseño (px):</label>
+                <input
+                  id="ancho-css"
+                  type="number"
+                  min="100"
+                  max="4000"
+                  value={anchoCss}
+                  onChange={(e) => setAnchoCss(e.target.value)}
+                  placeholder="auto"
+                  className="w-20 px-2 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
                 />
               </div>
               {!screens.some((sc) => sc.designSrc || sc.devSrc) && (
@@ -1607,14 +1682,16 @@ export default function QAVisualizerApp() {
                     {activeScreen.aiFindings && activeScreen.aiFindings.length > 0 && (
                       <div className="mt-4 flex flex-wrap gap-3">
                         <div className="bg-red-50 text-red-700 px-3 py-1.5 rounded-lg text-sm font-semibold border border-red-200 flex items-center shadow-sm">
-                          <AlertCircle size={16} className="mr-1.5" /> {activeScreen.aiFindings.length} Defectos Totales
+                          <AlertCircle size={16} className="mr-1.5" /> {activeScreen.aiFindings.length} {activeScreen.aiFindings.length === 1 ? 'corrección' : 'correcciones'}
                         </div>
-                        <div className="bg-orange-50 text-orange-700 px-3 py-1.5 rounded-lg text-sm font-semibold border border-orange-200 flex items-center shadow-sm">
-                          <LayoutTemplate size={16} className="mr-1.5" /> {activeScreen.aiFindings.filter(f => ['layout', 'typography'].includes(f.category?.toLowerCase())).length} Errores Estructurales (Críticos)
-                        </div>
-                        <div className="bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-lg text-sm font-semibold border border-indigo-200 flex items-center shadow-sm">
-                          <Type size={16} className="mr-1.5" /> {activeScreen.aiFindings.filter(f => f.category?.toLowerCase() === 'typography').length} Errores Tipográficos
-                        </div>
+                        {['alta', 'media', 'baja'].map((sev) => {
+                          const n = activeScreen.aiFindings.filter((f) => severidadDe(f) === sev).length;
+                          return n ? (
+                            <div key={sev} className={`px-3 py-1.5 rounded-lg text-sm font-semibold border flex items-center shadow-sm ${SEVERIDADES[sev].cls}`}>
+                              {n} de prioridad {SEVERIDADES[sev].label.toLowerCase()}
+                            </div>
+                          ) : null;
+                        })}
                       </div>
                     )}
                   </div>
@@ -1625,76 +1702,115 @@ export default function QAVisualizerApp() {
                   <div className="flex items-center justify-between mb-6">
                     <h2 className="text-2xl font-bold flex items-center text-slate-800 print:text-black">
                       <Activity className="mr-3 text-indigo-600" size={28} />
-                      Análisis Semántico de UI/UX — {activeScreen.name}
+                      Correcciones para desarrollo — {activeScreen.name}
                     </h2>
+                    {activeScreen.aiFindings && activeScreen.aiFindings.length > 0 && (
+                      <button
+                        onClick={() => {
+                          const texto = ordenarHallazgos(activeScreen.aiFindings).map((f, i) => `${i + 1}. ${ticketDe(f, activeScreen.name)}`).join('\n\n');
+                          navigator.clipboard.writeText(texto).then(() => showToast('Lista copiada: pégala en tu ticket o tablero.'));
+                        }}
+                        className="print:hidden flex items-center space-x-2 px-3 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-sm font-semibold transition-colors"
+                      >
+                        <ClipboardCopy size={16} />
+                        <span>Copiar lista</span>
+                      </button>
+                    )}
                   </div>
 
                   {activeScreen.aiFindings && activeScreen.aiFindings.length > 0 ? (
-                    <div className="grid grid-cols-1 gap-4">
-                      {activeScreen.aiFindings.map((finding, idx) => {
-                        let Icon = AlertCircle;
-                        let colorClass = 'bg-slate-50 border-slate-200 text-slate-800';
-                        let iconColor = 'text-slate-500';
+                    <>
+                      <div className="flex flex-wrap gap-2 mb-4 print:hidden" role="group" aria-label="Filtrar por tipo">
+                        {[['todas', 'Todas', activeScreen.aiFindings.length], ...Object.keys(CATEGORIAS).map((k) => [k, CATEGORIAS[k].label, activeScreen.aiFindings.filter((f) => String(f.category || 'otro').toLowerCase() === k).length])]
+                          .filter(([k, , n]) => k === 'todas' || n > 0)
+                          .map(([k, etiqueta, n]) => (
+                            <button
+                              key={k}
+                              onClick={() => setFiltroCategoria(k)}
+                              aria-pressed={filtroCategoria === k}
+                              className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors ${filtroCategoria === k ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}
+                            >
+                              {etiqueta} ({n})
+                            </button>
+                          ))}
+                      </div>
+                      <div className="grid grid-cols-1 gap-4">
+                        {ordenarHallazgos(activeScreen.aiFindings)
+                          .filter((f) => filtroCategoria === 'todas' || String(f.category || 'otro').toLowerCase() === filtroCategoria)
+                          .map((finding, idx) => {
+                            const cat = metaCategoria(finding.category);
+                            const Icon = cat.Icon;
+                            const sev = SEVERIDADES[severidadDe(finding)];
+                            return (
+                              <div key={idx} className={`p-5 rounded-xl border ${cat.card} shadow-sm flex flex-col space-y-4`}>
+                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                  <div className="flex items-start space-x-3">
+                                    <div className={`p-2 bg-white rounded-lg shadow-sm border border-black/5 ${cat.icon}`}>
+                                      <Icon size={20} />
+                                    </div>
+                                    <div>
+                                      <h4 className="font-bold text-lg text-slate-900 leading-snug">{finding.title}</h4>
+                                      <div className="text-sm text-slate-600 mt-0.5">
+                                        <span className="font-semibold">{cat.label}</span>
+                                        {finding.element && <> · {finding.element}</>}
+                                        {finding.location && <span className="text-slate-500"> — {finding.location}</span>}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-2 print:hidden">
+                                    <span className={`text-xs font-bold px-2.5 py-1 rounded-full border ${sev.cls}`}>Prioridad {sev.label.toLowerCase()}</span>
+                                    <button
+                                      onClick={() => navigator.clipboard.writeText(ticketDe(finding, activeScreen.name)).then(() => showToast('Copiado para ticket'))}
+                                      className="p-2 text-slate-500 hover:text-indigo-700 hover:bg-white rounded-lg transition-colors"
+                                      aria-label="Copiar para ticket"
+                                      title="Copiar para ticket"
+                                    >
+                                      <ClipboardCopy size={16} />
+                                    </button>
+                                  </div>
+                                </div>
 
-                        switch (finding.category?.toLowerCase()) {
-                          case 'typography':
-                            Icon = Type; colorClass = 'bg-blue-50 border-blue-200'; iconColor = 'text-blue-600'; break;
-                          case 'layout':
-                            Icon = LayoutTemplate; colorClass = 'bg-purple-50 border-purple-200'; iconColor = 'text-purple-600'; break;
-                          case 'color':
-                            Icon = Palette; colorClass = 'bg-pink-50 border-pink-200'; iconColor = 'text-pink-600'; break;
-                          case 'content':
-                            Icon = MessageSquare; colorClass = 'bg-orange-50 border-orange-200'; iconColor = 'text-orange-600'; break;
-                          case 'assets':
-                            Icon = FileImage; colorClass = 'bg-emerald-50 border-emerald-200'; iconColor = 'text-emerald-600'; break;
-                          default:
-                            Icon = AlertCircle; colorClass = 'bg-slate-50 border-slate-200'; iconColor = 'text-slate-500'; break;
-                        }
+                                {finding.diffPx && finding.diffPx !== '—' && (
+                                  <div className="bg-white/80 border border-slate-300/50 rounded-lg px-4 py-2.5 text-sm font-semibold text-slate-900">
+                                    Diferencia: <span className="font-mono">{finding.diffPx}</span>
+                                  </div>
+                                )}
 
-                        return (
-                          <div key={idx} className={`p-5 rounded-xl border ${colorClass} shadow-sm flex flex-col space-y-4 transition-all hover:shadow-md`}>
-                            <div className="flex items-center space-x-3">
-                              <div className={`p-2 bg-white rounded-lg shadow-sm border border-black/5 ${iconColor}`}>
-                                <Icon size={20} />
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                  <div className="bg-white/60 p-4 rounded-lg border border-slate-300/50">
+                                    <span className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Esperado (Figma)</span>
+                                    <p className="text-sm font-medium text-slate-800">{finding.expected || 'N/A'}</p>
+                                  </div>
+                                  <div className="bg-white/60 p-4 rounded-lg border border-slate-300/50">
+                                    <span className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Actual (desarrollo)</span>
+                                    <p className="text-sm font-medium text-slate-800">{finding.actual || 'N/A'}</p>
+                                  </div>
+                                </div>
+
+                                {finding.explanation && (
+                                  <p className="text-sm text-slate-700 leading-relaxed">{finding.explanation}</p>
+                                )}
+
+                                {finding.fix && (
+                                  <div className="bg-slate-900 text-slate-50 p-4 rounded-lg font-mono text-sm shadow-inner relative overflow-hidden group">
+                                    <span className="text-indigo-300 font-bold block mb-2 text-xs uppercase tracking-wider select-none">Corrección sugerida</span>
+                                    <pre className="whitespace-pre-wrap font-mono text-emerald-400">{finding.fix}</pre>
+                                    <button
+                                      className="absolute top-2 right-2 bg-white/10 hover:bg-white/20 p-2 rounded opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity text-xs font-sans text-white print:hidden"
+                                      onClick={() => {
+                                        navigator.clipboard.writeText(finding.fix);
+                                        showToast('Código copiado');
+                                      }}
+                                    >
+                                      Copiar
+                                    </button>
+                                  </div>
+                                )}
                               </div>
-                              <h4 className="font-bold text-lg text-slate-900">{finding.title}</h4>
-                            </div>
-
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                              <div className="bg-white/60 p-4 rounded-lg border border-slate-300/50">
-                                <span className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">🎯 Esperado (Figma)</span>
-                                <p className="text-sm font-medium text-slate-800">{finding.expected || 'N/A'}</p>
-                              </div>
-                              <div className="bg-white/60 p-4 rounded-lg border border-slate-300/50">
-                                <span className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">⚠️ Actual (Desarrollo)</span>
-                                <p className="text-sm font-medium text-slate-800">{finding.actual || 'N/A'}</p>
-                              </div>
-                            </div>
-
-                            <div className="bg-white/40 p-4 rounded-lg">
-                              <span className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">📋 Análisis y Explicación</span>
-                              <p className="text-sm text-slate-700 leading-relaxed">{finding.explanation}</p>
-                            </div>
-
-                            {finding.fix && (
-                              <div className="bg-slate-900 text-slate-50 p-4 rounded-lg font-mono text-sm shadow-inner relative overflow-hidden group">
-                                <span className="text-indigo-400 font-bold block mb-2 text-xs uppercase tracking-wider select-none">💡 Acción Correctiva Sugerida (CSS/Dev)</span>
-                                <pre className="whitespace-pre-wrap font-mono text-emerald-400">{finding.fix}</pre>
-                                <button
-                                  className="absolute top-2 right-2 bg-white/10 hover:bg-white/20 p-2 rounded opacity-0 group-hover:opacity-100 transition-opacity text-xs font-sans text-white"
-                                  onClick={() => {
-                                    navigator.clipboard.writeText(finding.fix);
-                                    showToast('Código CSS copiado');
-                                  }}
-                                >
-                                  Copiar
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
+                            );
+                          })}
+                      </div>
+                    </>
                   ) : (
                     <div className="prose prose-indigo max-w-none print:text-black bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
                       {activeScreen.aiReport ? (
