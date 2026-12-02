@@ -136,7 +136,7 @@ const ticketDe = (f, pantalla) => [
 ].filter(Boolean).join('\n');
 
 /** Ancho real del diseño en px CSS a partir del archivo: @1x hasta ~500, @2x hasta ~1000, @3x desde ahí. */
-const anchoCssAuto = (w) => (!w ? null : w <= 600 ? Math.round(w) : w <= 1000 ? Math.round(w / 2) : Math.round(w / 3));
+const anchoCssAuto = (w) => (!w || w < 200 ? null : w <= 600 ? Math.round(w) : w <= 1000 ? Math.round(w / 2) : Math.round(w / 3));
 
 const MAX_SCREENS = 6;
 
@@ -197,6 +197,7 @@ export default function QAVisualizerApp() {
   const [activeTab, setActiveTab] = useState('report'); // report, diff, slider
   const [sessionId, setSessionId] = useState('');
   const [shareMessage, setShareMessage] = useState('');
+  const [mostrarAjusteAncho, setMostrarAjusteAncho] = useState(false);
   const [anchoCss, setAnchoCss] = useState(''); // ancho real del diseño en px CSS, para medir en px
   const [filtroCategoria, setFiltroCategoria] = useState('todas');
   const [hallazgoActivo, setHallazgoActivo] = useState(null);
@@ -1296,19 +1297,26 @@ export default function QAVisualizerApp() {
                   className="w-full px-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
                 />
               </div>
-              <div className="flex items-center gap-2">
-                <label htmlFor="ancho-css" className="text-xs font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap" title="Se detecta solo según el archivo (@1x, @2x o @3x). Escríbelo únicamente si la detección no es la correcta.">Ancho del diseño (px, opcional):</label>
-                <input
-                  id="ancho-css"
-                  type="number"
-                  min="100"
-                  max="4000"
-                  value={anchoCss}
-                  onChange={(e) => setAnchoCss(e.target.value)}
-                  placeholder={`auto${anchoCssAuto(screens[0]?.designAnchoOriginal) ? ` (${anchoCssAuto(screens[0].designAnchoOriginal)})` : ""}`}
-                  className="w-20 px-2 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
-                />
-              </div>
+              {/* Ajuste técnico: oculto por defecto; el ancho se detecta solo */}
+              {mostrarAjusteAncho ? (
+                <div className="flex items-center gap-2">
+                  <label htmlFor="ancho-css" className="text-xs font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap" title="Cuántos píxeles de ancho tiene la pantalla en Figma (por ejemplo 390). Solo cámbialo si las medidas salen escaladas.">Ancho en Figma (px):</label>
+                  <input
+                    id="ancho-css"
+                    type="number"
+                    min="100"
+                    max="4000"
+                    value={anchoCss}
+                    onChange={(e) => setAnchoCss(e.target.value)}
+                    placeholder="auto"
+                    className="w-20 px-2 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
+                  />
+                </div>
+              ) : (
+                <button type="button" onClick={() => setMostrarAjusteAncho(true)} className="text-xs font-semibold text-slate-500 hover:text-indigo-700 underline whitespace-nowrap">
+                  Ajustar medidas
+                </button>
+              )}
               {!screens.some((sc) => sc.designSrc || sc.devSrc) && (
                 <button onClick={cargarEjemplo} className="flex items-center justify-center px-4 py-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-sm font-bold transition-colors whitespace-nowrap">
                   Probar con un ejemplo
