@@ -912,13 +912,19 @@ export default function QAVisualizerApp() {
 
       {/* Nav Header */}
       <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-4 flex flex-wrap justify-between items-center gap-3 print:hidden">
-        <div className="flex items-center space-x-3">
-          <div className="bg-indigo-600 p-2 rounded-lg text-white">
-            <Search size={24} />
-          </div>
+        <div className="flex items-center gap-4">
+          <a href="https://formadigital.cl/" className="inline-flex items-center gap-2 no-underline text-slate-900" title="Volver a Forma">
+            <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+              <path d="M7.5 3.3h9a4.2 4.2 0 0 1 4.2 4.2v9a4.2 4.2 0 0 1-4.2 4.2h-9a4.2 4.2 0 0 1-4.2-4.2v-9a4.2 4.2 0 0 1 4.2-4.2Z" fill="none" stroke="#5b4de0" strokeWidth="3.1" strokeLinejoin="round" />
+              <circle cx="16" cy="12" r="2.4" fill="#5b4de0" />
+            </svg>
+            <span className="font-bold text-xl leading-none tracking-tight" style={{ letterSpacing: '-0.04em' }}>forma</span>
+            <span className="font-medium text-slate-500" style={{ fontSize: '8.5px', letterSpacing: '0.22em' }}>DIGITAL</span>
+          </a>
+          <span className="hidden sm:block h-7 w-px bg-slate-200" />
           <div>
-            <h1 className="text-xl font-bold text-slate-800">Visual QA Nexus</h1>
-            <p className="text-xs text-slate-500">Pixel-Perfect AI Comparison</p>
+            <h1 className="text-lg font-bold text-slate-900 leading-tight">QA Visual</h1>
+            <p className="text-xs text-slate-500">Diseño vs. desarrollo, con IA</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
@@ -1096,7 +1102,7 @@ export default function QAVisualizerApp() {
             {/* PDF Only Header */}
             <div className="hidden print:block mb-8">
               <h2 className="text-2xl font-bold text-slate-800 border-b pb-2">
-                Visual QA Report - {flowName || `Session ${sessionId || 'Local'}`}
+                QA Visual · Forma Digital — {flowName || `Session ${sessionId || 'Local'}`}
               </h2>
               <p className="text-slate-500 mt-2">
                 Usuario: {currentProfile?.name || 'Invitado'} • Generado el {new Date().toLocaleString()}

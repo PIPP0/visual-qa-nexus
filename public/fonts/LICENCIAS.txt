@@ -1,0 +1,4 @@
+Letras incluidas en Forma, distribuidas bajo la SIL Open Font License 1.1 (https://openfontlicense.org):
+- Inter — Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
+- Overpass — Copyright 2016 Red Hat, Inc. (https://github.com/RedHatOfficial/Overpass)
+- JetBrains Mono — Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
