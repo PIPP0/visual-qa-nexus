@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import DOMPurify from 'dompurify';
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged } from 'firebase/auth';
 import { getFirestore, doc, setDoc, getDoc, collection, serverTimestamp, getDocs } from 'firebase/firestore';
 
 // --- Firebase (proyecto de Forma): solo para iniciar sesión con Google. La clave de Claude vive en el servidor. ---
@@ -252,9 +252,21 @@ export default function QAVisualizerApp() {
     return () => unsubscribe();
   }, []);
 
+  // Al volver de Google (redirección en la misma pestaña, como en Forma) se completa el ingreso.
+  useEffect(() => {
+    getRedirectResult(auth).catch((err) => {
+      console.error('Ingreso con Google:', err);
+      setLoginError('No pudimos completar el ingreso con Google. Intenta de nuevo.');
+    });
+  }, []);
+
   const loginConGoogle = async () => {
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
     try {
-      await signInWithPopup(auth, new GoogleAuthProvider());
+      // En formadigital.cl: a Google y de vuelta en esta pestaña. En otros lugares, ventana de Google.
+      if (enFormaDigital) await signInWithRedirect(auth, provider);
+      else await signInWithPopup(auth, provider);
     } catch (err) {
       if (err?.code !== 'auth/popup-closed-by-user') setLoginError('No pudimos iniciar sesión con Google. Intenta de nuevo.');
     }
