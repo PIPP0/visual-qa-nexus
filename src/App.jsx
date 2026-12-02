@@ -1011,19 +1011,25 @@ export default function QAVisualizerApp() {
     // Varias correcciones sobre el mismo recuadro: sus números se ponen en fila para que ninguno tape a otro.
     const repetidos = hallazgos.slice(0, i).filter((g) => g.region && g.region.x === f.region.x && g.region.y === f.region.y && g.region.w === f.region.w && g.region.h === f.region.h).length;
     return (
-      <button
+      <div
         key={i}
-        type="button"
-        onMouseDown={(e) => e.stopPropagation()}
-        onTouchStart={(e) => e.stopPropagation()}
-        onClick={(e) => { e.stopPropagation(); irAHallazgo(i); }}
-        className={`absolute z-20 border-2 rounded-sm ${color} ${hallazgoActivo === i ? 'ring-2 ring-indigo-600' : ''}`}
+        className={`absolute z-20 border-2 rounded-sm pointer-events-none ${color} ${hallazgoActivo === i ? 'ring-2 ring-indigo-600' : ''}`}
         style={{ left: `${f.region.x}%`, top: `${f.region.y}%`, width: `${Math.max(f.region.w, 2)}%`, height: `${Math.max(f.region.h, 1.5)}%` }}
-        aria-label={`Corrección ${i + 1}: ${f.title}`}
-        title={f.title}
       >
-        <span className={`absolute -top-2.5 w-5 h-5 rounded-full text-[10px] font-bold text-white flex items-center justify-center ${punto}`} style={{ left: -10 + repetidos * 22 }}>{i + 1}</span>
-      </button>
+        {/* El recuadro deja pasar el arrastre del deslizador; solo el número es pulsable */}
+        <button
+          type="button"
+          onMouseDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          onClick={(e) => { e.stopPropagation(); irAHallazgo(i); }}
+          className={`pointer-events-auto absolute -top-2.5 w-5 h-5 rounded-full text-[10px] font-bold text-white flex items-center justify-center ${punto}`}
+          style={{ left: -10 + repetidos * 22 }}
+          aria-label={`Corrección ${i + 1}: ${f.title}`}
+          title={f.title}
+        >
+          {i + 1}
+        </button>
+      </div>
     );
   });
 
